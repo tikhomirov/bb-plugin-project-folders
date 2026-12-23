@@ -86,6 +86,81 @@
   width: 12px;
   height: 12px;
 }
+/* While a chat in the subtree works, the folder's «…» trigger rests as a
+   spinner; like thread rows, hovering or opening the menu brings the dots back. */
+.pf-heading-trailing {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+}
+.pf-heading-trailing .pf-heading-menu-trigger {
+  position: relative;
+  z-index: 2;
+}
+.pf-heading-working-loader {
+  display: none;
+  position: absolute;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.pf-folder-working-spinner {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-top-color: currentColor;
+  border-right-color: currentColor;
+  border-radius: 50%;
+  animation: pf-spin 1.8s linear infinite;
+}
+@media (hover: hover) {
+  .pf-heading-trailing[data-working]:not([data-compact])
+    .pf-heading-working-loader {
+    display: inline-flex;
+  }
+  .pf-heading-trailing[data-working]:not([data-compact])
+    .pf-heading-menu-trigger {
+    opacity: 0;
+    background: var(--pk-surface, var(--sidebar, var(--background)));
+    transition: opacity 100ms ease-out;
+  }
+  .pf-heading-trailing[data-working]:not([data-compact])
+    .pf-heading-working-loader {
+    transition: opacity 100ms ease-out;
+  }
+  .pf-heading-trailing[data-working]:not([data-compact]):is(
+      :hover,
+      :focus-within,
+      [data-menu-open]
+    )
+    .pf-heading-menu-trigger {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .pf-heading-trailing[data-working]:not([data-compact]):is(
+      :hover,
+      :focus-within,
+      [data-menu-open]
+    )
+    .pf-heading-working-loader {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pf-folder-working-spinner {
+    animation: none;
+  }
+  .pf-heading-trailing .pf-heading-menu-trigger,
+  .pf-heading-trailing .pf-heading-working-loader {
+    transition: none;
+  }
+}
 .pf-label .pf-muted-badge,
 .pf-side-label .pf-muted-badge {
   display: inline-flex;
@@ -2497,36 +2572,24 @@ body.pf-place-dragging * {
   border-radius: 2px;
   background: color-mix(in srgb, currentColor 35%, transparent);
 }
-.pf-loading-dots {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1.5px;
-  width: 12px;
-  height: 10px;
+/* The working indicator is the same ellipsis as the row menu, only pulsing:
+   the old filled dots read as a bolder icon than the menu they replace. */
+.pf-working-dots {
+  width: 18px;
+  height: 18px;
+  color: var(--pk-info, var(--timeline-accent));
+  animation: pf-working-pulse 1.2s ease-in-out infinite;
 }
-.pf-loading-dots > span {
-  width: 2.5px;
-  height: 2.5px;
-  flex: none;
-  border-radius: 50%;
-  background: currentColor;
-  animation: pf-dot-hop 900ms ease-in-out infinite;
+.pf-working-dots * {
+  stroke-width: 1.5px;
 }
-.pf-loading-dots > span:nth-child(2) {
-  animation-delay: 150ms;
-}
-.pf-loading-dots > span:nth-child(3) {
-  animation-delay: 300ms;
-}
-@keyframes pf-dot-hop {
+@keyframes pf-working-pulse {
   0%,
-  50%,
   100% {
-    transform: translateY(0);
+    opacity: 1;
   }
-  25% {
-    transform: translateY(-2px);
+  50% {
+    opacity: 0.45;
   }
 }
 @keyframes pf-spin {
@@ -2535,7 +2598,7 @@ body.pf-place-dragging * {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pf-loading-dots > span,
+  .pf-working-dots,
   .pf-status .pf-status-spinner,
   .pf-provider-status-ring.pf-state-working {
     animation: none;
@@ -3508,6 +3571,36 @@ body.pf-place-dragging * {
 .pf-tree .pf-bulk-toggle:disabled:hover {
   background: transparent;
   color: var(--muted-foreground);
+}
+.pf-recent-opened-menu {
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(420px, 70vh);
+  overflow-y: auto;
+}
+.pf-recent-opened-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 8px;
+}
+.pf-recent-opened-item-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.pf-recent-opened-item-meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.3;
 }
 .pf-filter-chips {
   display: flex;

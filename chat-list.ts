@@ -1,3 +1,5 @@
+import { threadStatus } from "./thread-status";
+
 export type ChatSort = "activity" | "title" | "created";
 export type ChatListSettings = {
   sort: ChatSort;
@@ -608,6 +610,39 @@ export function sortFoldersByActivity<
     if (sb.activity !== sa.activity) return sb.activity - sa.activity;
     return manual(a, b);
   });
+}
+
+/** True when any chat in a folder subtree is currently working. */
+export function folderHasWorkingChat<T extends ChatThread>(params: {
+  folderId: string;
+  projectId: string;
+  root: boolean;
+  folders: readonly {
+    id: string;
+    projectId: string;
+    parentId: string | null;
+  }[];
+  bindings: Record<string, string>;
+  places?: Record<string, string>;
+  threads: readonly T[];
+}): boolean {
+  const { folderId, projectId, root, folders, bindings, places, threads } =
+    params;
+  const sectionThreads = root
+    ? threads.filter(
+        (t) => displayProjectOf(t, folders, bindings, places) === projectId,
+      )
+    : collectFolderThreads(
+        folderId,
+        projectId,
+        folders,
+        bindings,
+        threads,
+        places,
+      );
+  return sectionThreads.some(
+    (thread) => !thread.isArchived && threadStatus(thread) === "working",
+  );
 }
 
 export function hasFolderUnread<T extends ChatThread>(params: {

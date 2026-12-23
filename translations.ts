@@ -902,4 +902,6 @@ export const english = {
   "Флажок: вернуться к этому": "Flagged to come back to",
   "Поставить флажок": "Flag",
   "Снять флажок": "Unflag",
+  "Работает агент": "Working agent",
+  "Недавно открытые": "Recently opened"
 } as const;
