@@ -167,7 +167,7 @@ import {
   movedFolderKeys,
   partitionVisibleSections,
   RecentChatsView,
-  RecentClosedMenu,
+  RecentOpenedMenu,
   resolveSidebarViewMode,
   SidebarBulkCollapseButton,
   SidebarEmptyFilter,
@@ -1888,8 +1888,10 @@ function Tree(props: PluginThreadListProps) {
       onClick={canCollapseAll ? collapseAll : expandAll}
     />
   ) : null;
-  const recentClosedButton = (
-    <RecentClosedMenu
+  const recentOpenedButton = (
+    <RecentOpenedMenu
+      threads={threads}
+      activeThreadId={props.activeThreadId}
       folders={data.folders}
       bindings={data.bindings}
       places={data.places}
@@ -1935,14 +1937,14 @@ function Tree(props: PluginThreadListProps) {
               compact={compact}
               onChange={handleViewModeChange}
             />
-            {recentClosedButton}
+            {recentOpenedButton}
             {bulkToggleButton}
           </div>
         </>
       ) : (
         <div className="pf-search-row">
           {searchBox}
-          {recentClosedButton}
+          {recentOpenedButton}
           {bulkToggleButton}
         </div>
       )}

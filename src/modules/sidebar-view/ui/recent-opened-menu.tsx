@@ -1,8 +1,5 @@
 import { useMemo } from "react";
-import {
-  experimental_useSidebarThreads,
-  type PluginSidebarThread,
-} from "@get-bb/plugin-sdk/app";
+import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,24 +11,26 @@ import { Icon } from "../../../../components/ui/icon";
 import { t, useLanguage } from "../../../../i18n";
 import { formatRelativeTime, threadLocationLabel } from "../../attention";
 import {
-  RECENT_CLOSED_LIMIT,
-  selectRecentClosedThreads,
-} from "../models/recent-closed";
+  RECENT_OPENED_LIMIT,
+  selectRecentOpenedThreads,
+} from "../models/recent-opened";
 
-export interface RecentClosedFolder {
+export interface RecentOpenedFolder {
   id: string;
   projectId: string;
   parentId: string | null;
   name: string;
 }
 
-export interface RecentClosedProject {
+export interface RecentOpenedProject {
   id: string;
   name: string;
   isPersonal?: boolean;
 }
 
-export function RecentClosedMenu({
+export function RecentOpenedMenu({
+  threads,
+  activeThreadId,
   folders,
   bindings,
   places,
@@ -39,20 +38,23 @@ export function RecentClosedMenu({
   roots,
   onOpen,
 }: {
-  folders: readonly RecentClosedFolder[];
+  threads: readonly PluginSidebarThread[];
+  activeThreadId?: string | null;
+  folders: readonly RecentOpenedFolder[];
   bindings: Record<string, string>;
   places?: Record<string, string>;
-  projects: readonly RecentClosedProject[];
+  projects: readonly RecentOpenedProject[];
   roots: readonly { projectId: string; name: string }[];
   onOpen: (threadId: string) => void;
 }) {
   const lang = useLanguage();
-  const { threads } = experimental_useSidebarThreads({
-    experimental_lifecycles: ["archived"],
-  });
   const recent = useMemo(
-    () => selectRecentClosedThreads(threads, RECENT_CLOSED_LIMIT),
-    [threads],
+    () =>
+      selectRecentOpenedThreads(threads, {
+        activeThreadId,
+        limit: RECENT_OPENED_LIMIT,
+      }),
+    [threads, activeThreadId],
   );
   const projectNames = useMemo(() => {
     const map = new Map<string, string>();
@@ -69,27 +71,27 @@ export function RecentClosedMenu({
   }, [projects, roots, lang]);
 
   if (recent.length === 0) return null;
-  const label = `${t("Недавние закрытые")} (${recent.length})`;
+  const label = `${t("Недавно открытые")} (${recent.length})`;
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="pf-icon pf-bulk-toggle pf-recent-closed-toggle"
+          className="pf-icon pf-bulk-toggle pf-recent-opened-toggle"
           title={label}
           aria-label={label}
         >
-          <Icon name="ArchiveRestore" />
+          <Icon name="Clock" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="pf-recent-closed-menu"
-        mobileTitle={t("Недавние закрытые")}
+        className="pf-recent-opened-menu"
+        mobileTitle={t("Недавно открытые")}
       >
-        <DropdownMenuLabel>{t("Недавние закрытые")}</DropdownMenuLabel>
-        {recent.map((thread: PluginSidebarThread) => {
+        <DropdownMenuLabel>{t("Недавно открытые")}</DropdownMenuLabel>
+        {recent.map((thread) => {
           const title =
             thread.displayTitle ||
             thread.title ||
@@ -102,19 +104,19 @@ export function RecentClosedMenu({
             places,
           });
           const when = formatRelativeTime(
-            thread.archivedAt ?? thread.updatedAt,
+            thread.lastReadAt ?? thread.updatedAt,
             lang,
           );
           const meta = [location, when].filter(Boolean).join(" · ");
           return (
             <DropdownMenuItem
               key={thread.id}
-              className="pf-recent-closed-item"
+              className="pf-recent-opened-item"
               data-thread-id={thread.id}
               onSelect={() => onOpen(thread.id)}
             >
-              <span className="pf-recent-closed-item-title">{title}</span>
-              {meta && <span className="pf-recent-closed-item-meta">{meta}</span>}
+              <span className="pf-recent-opened-item-title">{title}</span>
+              {meta && <span className="pf-recent-opened-item-meta">{meta}</span>}
             </DropdownMenuItem>
           );
         })}

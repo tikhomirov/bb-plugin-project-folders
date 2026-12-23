@@ -3572,19 +3572,19 @@ body.pf-place-dragging * {
   background: transparent;
   color: var(--muted-foreground);
 }
-.pf-recent-closed-menu {
+.pf-recent-opened-menu {
   width: min(320px, calc(100vw - 24px));
   max-height: min(420px, 70vh);
   overflow-y: auto;
 }
-.pf-recent-closed-item {
+.pf-recent-opened-item {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 1px;
   padding: 6px 8px;
 }
-.pf-recent-closed-item-title {
+.pf-recent-opened-item-title {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3593,7 +3593,7 @@ body.pf-place-dragging * {
   font-weight: 500;
   line-height: 1.35;
 }
-.pf-recent-closed-item-meta {
+.pf-recent-opened-item-meta {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;

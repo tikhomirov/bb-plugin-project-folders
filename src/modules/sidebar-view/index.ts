@@ -37,15 +37,15 @@ export {
   type RecentChatsViewProps,
 } from "./ui/recent-chats";
 export {
-  RecentClosedMenu,
-  type RecentClosedFolder,
-  type RecentClosedProject,
-} from "./ui/recent-closed-menu";
+  RecentOpenedMenu,
+  type RecentOpenedFolder,
+  type RecentOpenedProject,
+} from "./ui/recent-opened-menu";
 export {
-  RECENT_CLOSED_LIMIT,
-  selectRecentClosedThreads,
-  type RecentClosedThread,
-} from "./models/recent-closed";
+  RECENT_OPENED_LIMIT,
+  selectRecentOpenedThreads,
+  type RecentOpenedThread,
+} from "./models/recent-opened";
 export {
   SidebarViewSwitcher,
   type SidebarViewSwitcherProps,

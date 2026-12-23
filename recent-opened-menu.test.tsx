@@ -5,7 +5,7 @@ import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { defaultPrefs } from "./preferences";
 import { installTestMatchMedia } from "./test-match-media";
-import { selectRecentClosedThreads } from "./src/modules/sidebar-view/models/recent-closed";
+import { selectRecentOpenedThreads } from "./src/modules/sidebar-view/models/recent-opened";
 
 let app: Awaited<ReturnType<typeof loadPluginApp>>;
 beforeAll(async () => {
@@ -94,62 +94,67 @@ const chat = (
     ...overrides,
   }) as unknown as PluginSidebarThread;
 
-describe("recent closed chats", () => {
-  it("selects the newest archived chats up to ten, deduplicated and ignoring active chats", () => {
+describe("recent opened chats", () => {
+  it("selects the newest read active chats up to ten, excluding the current, hidden, archived and never-opened chats", () => {
     const threads = [
       ...Array.from({ length: 12 }, (_, index) =>
-        chat(`arch-${index + 1}`, {
-          isArchived: true,
-          archivedAt: 100 + index,
+        chat(`read-${index + 1}`, {
+          lastReadAt: 100 + index,
         }),
       ),
-      chat("active-new", { archivedAt: null }),
-      chat("arch-12", { isArchived: true, archivedAt: 111 }),
+      chat("active", { lastReadAt: 999 }),
+      chat("hidden", { lastReadAt: 998, isHidden: true }),
+      chat("archived", { lastReadAt: 997, isArchived: true }),
+      chat("never-opened", { lastReadAt: null, updatedAt: 996 }),
+      chat("read-12", { lastReadAt: 111 }),
     ];
     expect(
-      selectRecentClosedThreads(threads).map((thread) => thread.id),
+      selectRecentOpenedThreads(threads, { activeThreadId: "active" }).map(
+        (thread) => thread.id,
+      ),
     ).toEqual([
-      "arch-12",
-      "arch-11",
-      "arch-10",
-      "arch-9",
-      "arch-8",
-      "arch-7",
-      "arch-6",
-      "arch-5",
-      "arch-4",
-      "arch-3",
+      "read-12",
+      "read-11",
+      "read-10",
+      "read-9",
+      "read-8",
+      "read-7",
+      "read-6",
+      "read-5",
+      "read-4",
+      "read-3",
     ]);
-    // A record without archivedAt but marked archived still fits by update time.
-    expect(
-      selectRecentClosedThreads([
-        chat("legacy", { isArchived: true, archivedAt: null, updatedAt: 500 }),
-        chat("newer", { isArchived: true, archivedAt: 400 }),
-      ]).map((thread) => thread.id),
-    ).toEqual(["legacy", "newer"]);
   });
 
-  it("lists recent archived chats with location and opens the clicked chat", async () => {
+  it("lists recently opened chats with location and opens the clicked chat", async () => {
     localStorage.setItem("project-folders:language", "en");
-    const archived = Array.from({ length: 11 }, (_, index) => {
+    const opened = Array.from({ length: 11 }, (_, index) => {
       const n = index + 1;
-      return chat(`closed-${String(n).padStart(2, "0")}`, {
-        title: `Closed chat ${String(n).padStart(2, "0")}`,
-        displayTitle: `Closed chat ${String(n).padStart(2, "0")}`,
-        isArchived: true,
-        archivedAt: 1000 + n * 1000,
+      return chat(`open-${String(n).padStart(2, "0")}`, {
+        title: `Opened chat ${String(n).padStart(2, "0")}`,
+        displayTitle: `Opened chat ${String(n).padStart(2, "0")}`,
+        lastReadAt: 1000 + n * 1000,
+        updatedAt: 1000 + n * 1000,
       });
     });
-    const active = chat("open", {
-      title: "Open chat",
-      displayTitle: "Open chat",
+    const active = chat("current", {
+      title: "Current chat",
+      displayTitle: "Current chat",
+      lastReadAt: 50_000,
+    });
+    const archived = chat("archived-latest", {
+      title: "Archived latest",
+      displayTitle: "Archived latest",
+      isArchived: true,
+      archivedAt: 60_000,
+      lastReadAt: 60_000,
     });
     const view = renderSlot(
       app.threadLists[0]!,
-      { activeThreadId: null, onNavigate() {} },
+      { activeThreadId: "current", onNavigate() {} },
       {
         sidebarThreads: {
-          threads: [active, ...archived],
+          threads: [active, archived, ...opened],
           projects: [{ id: "p1", name: "Project One" }],
         },
         rpc: {
@@ -178,24 +183,25 @@ describe("recent closed chats", () => {
     );
 
     const trigger = await view.findByRole("button", {
-      name: "Recently closed (10)",
+      name: "Recently opened (10)",
     });
     expect(trigger.closest(".pf-search-row")?.querySelector(".pf-bulk-toggle")).toBeTruthy();
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
     const menu = await view.findByRole("menu");
     const items = within(menu).getAllByRole("menuitem");
     expect(items).toHaveLength(10);
-    expect(items[0]!.textContent).toContain("Closed chat 11");
+    expect(items[0]!.textContent).toContain("Opened chat 11");
     expect(items[0]!.textContent).toContain("Project One / API");
-    expect(items[9]!.textContent).toContain("Closed chat 02");
-    expect(within(menu).queryByText("Closed chat 01")).toBeNull();
-    expect(within(menu).queryByText("Open chat")).toBeNull();
+    expect(items[9]!.textContent).toContain("Opened chat 02");
+    expect(within(menu).queryByText("Opened chat 01")).toBeNull();
+    expect(within(menu).queryByText("Current chat")).toBeNull();
+    expect(within(menu).queryByText("Archived latest")).toBeNull();
 
     fireEvent.click(items[0]!);
     await waitFor(() => {
       expect(view.inspection.navigateCalls.at(-1)).toMatchObject({
         method: "toThread",
-        threadId: "closed-11",
+        threadId: "open-11",
       });
     });
   });

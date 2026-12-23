@@ -51,11 +51,11 @@ Open the context menu on **New project** or the right-click or ellipsis menu on 
 
 Collapse all folds the current view and saves only what it changed. Restore previous state undoes those changes without undoing later actions in another view. If there is no saved state, Expand all opens all branches in the current view. Project and section menus also offer per-branch actions. A shared group can be folded independently on each machine.
 
-## Folder working agents and recently closed chats
+## Folder working loader and recently opened chats
 
 When a collapsed project, section, or group contains a running chat hidden inside it, the heading's three-dot actions button rests as a spinning ring loader, with no context fill or percentage. Expanded folders keep the action dots because the running chat is visible below. Hovering the trailing control, focusing it, or opening its menu swaps the three dots back in, matching thread rows. Unread, idle, waiting, and archived chats do not show the loader. The root project heading covers the whole project, while groups cover their nested sections.
 
-Next to the bulk collapse/restore button, the sidebar lists the ten most recently archived chats from BB's archived lifecycle. Each entry shows the chat title, its **Project / Section** location, and the relative time since it was archived; choosing one opens that chat. The button is hidden when there are no archived chats to show.
+Next to the bulk collapse/restore button, the sidebar lists the ten most recently opened (read) active chats by `lastReadAt`, excluding the currently open chat, hidden chats, archived chats, and chats that were never opened. Each entry shows the chat title, its **Project / Section** location, and the relative time since it was opened; choosing one opens that chat. The button is hidden when there are no recently opened chats to show.
 
 ## Browser state and navigation
 
