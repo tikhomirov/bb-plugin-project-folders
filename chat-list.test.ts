@@ -16,6 +16,7 @@ import {
   INACTIVE_SECTION_THRESHOLD_MS,
   sortFoldersByActivity,
   followParentPlaces,
+  folderHasWorkingChat,
 } from "./chat-list";
 const chat = (id: string, overrides = {}) => ({
   id,
@@ -812,5 +813,77 @@ describe("followParentPlaces", () => {
       c: "grp",
       g: "grp",
     });
+  });
+});
+
+describe("folderHasWorkingChat", () => {
+  it("detects a working chat anywhere in a folder subtree, skipping idle, unread and archived chats", () => {
+    const folders = [
+      { id: "sec1", projectId: "p1", parentId: null },
+      { id: "sub1", projectId: "p1", parentId: "sec1" },
+      { id: "sec2", projectId: "p1", parentId: null },
+    ];
+    const bindings = { env1: "sub1", env2: "sec1", env3: "sec2" };
+    const threads = [
+      chat("working", {
+        projectId: "p1",
+        environment: { id: "env1" },
+        indicator: "runtime",
+      }),
+      chat("unread", {
+        projectId: "p1",
+        environment: { id: "env1" },
+        indicator: "unread-success",
+        isUnread: true,
+      }),
+      chat("archived", {
+        projectId: "p1",
+        environment: { id: "env1" },
+        indicator: "runtime",
+        isArchived: true,
+      }),
+      chat("idle", {
+        projectId: "p1",
+        environment: { id: "env3" },
+        indicator: "none",
+      }),
+    ];
+    const query = (folderId: string, root: boolean) =>
+      folderHasWorkingChat({
+        folderId,
+        projectId: "p1",
+        root,
+        folders,
+        bindings,
+        threads,
+      });
+    expect(query("p1", true)).toBe(true);
+    expect(query("sec1", false)).toBe(true);
+    expect(query("sub1", false)).toBe(true);
+    expect(query("sec2", false)).toBe(false);
+
+    const onlyIdle = threads.filter(
+      (thread) => thread.id !== "working" && thread.id !== "archived",
+    );
+    expect(
+      folderHasWorkingChat({
+        folderId: "p1",
+        projectId: "p1",
+        root: true,
+        folders,
+        bindings,
+        threads: onlyIdle,
+      }),
+    ).toBe(false);
+    expect(
+      folderHasWorkingChat({
+        folderId: "sub1",
+        projectId: "p1",
+        root: false,
+        folders,
+        bindings,
+        threads: [threads.find((t) => t.id === "archived")!],
+      }),
+    ).toBe(false);
   });
 });

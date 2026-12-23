@@ -25,6 +25,7 @@ import {
   placeOf,
   type ChatSort,
   hasFolderUnread,
+  folderHasWorkingChat,
   sortFoldersByActivity,
 } from "./chat-list";
 import {
@@ -166,6 +167,7 @@ import {
   movedFolderKeys,
   partitionVisibleSections,
   RecentChatsView,
+  RecentClosedMenu,
   resolveSidebarViewMode,
   SidebarBulkCollapseButton,
   SidebarEmptyFilter,
@@ -317,6 +319,7 @@ function FolderHeading({
   root,
   closed,
   unread = false,
+  working = false,
   highlighted,
   refused = false,
   look,
@@ -356,6 +359,8 @@ function FolderHeading({
   onToggleHidden?: () => void;
   closed: boolean;
   unread?: boolean;
+  /** A chat in this folder's subtree is running: swap the menu dots for a spinner. */
+  working?: boolean;
   highlighted: boolean;
   /** The highlighted row refuses this chat: shown, but not as a promise. */
   refused?: boolean;
@@ -455,15 +460,34 @@ function FolderHeading({
           <Icon name="MessageCirclePlus" />
         </button>
       )}
-      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-        <DropdownMenuTrigger asChild>
-          <button
-            className="pf-icon"
-            aria-label={`${t("Действия чата")}: ${folder.name}`}
+      <div
+        className="pf-heading-trailing"
+        data-working={working || undefined}
+        data-compact={compact || undefined}
+        data-menu-open={menuOpen || undefined}
+      >
+        {working && (
+          <span
+            className="pf-heading-working-loader"
+            role="img"
+            aria-label={t("Работает агент")}
+            title={t("Работает агент")}
           >
-            <Icon name="MoreHorizontal" />
-          </button>
-        </DropdownMenuTrigger>
+            <span
+              className="pf-folder-working-spinner"
+              aria-hidden="true"
+            />
+          </span>
+        )}
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <button
+              className="pf-icon pf-heading-menu-trigger"
+              aria-label={`${t("Действия чата")}: ${folder.name}`}
+            >
+              <Icon name="MoreHorizontal" />
+            </button>
+          </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
           mobileTitle={folder.name}
@@ -676,7 +700,8 @@ function FolderHeading({
             </div>
           )}
         </DropdownMenuContent>
-      </DropdownMenu>
+        </DropdownMenu>
+      </div>
     </div>
   );
 }
@@ -1574,6 +1599,15 @@ function Tree(props: PluginThreadListProps) {
       if (!hasShownChat && renderedChildren.length === 0 && !keepMatchedFolder)
         return null;
     }
+    const folderWorking = folderHasWorkingChat({
+      folderId: f.id,
+      projectId: f.projectId,
+      root,
+      folders: scopedFolders,
+      bindings: data.bindings,
+      places: data.places,
+      threads: unfilteredScopedThreads,
+    });
     const folderUnread = hasFolderUnread({
       folderId: f.id,
       projectId: f.projectId,
@@ -1660,6 +1694,7 @@ function Tree(props: PluginThreadListProps) {
           onToggleHidden={() => toggleHidden(f, root)}
           closed={folderClosed}
           unread={folderUnread && listSettings.boldUnread}
+          working={folderClosed && folderWorking}
           splitRollupPanes={splitRollupPanes}
           notifications={folderNotifications}
           highlighted={activeDropKey === nodeKey}
@@ -1853,6 +1888,16 @@ function Tree(props: PluginThreadListProps) {
       onClick={canCollapseAll ? collapseAll : expandAll}
     />
   ) : null;
+  const recentClosedButton = (
+    <RecentClosedMenu
+      folders={data.folders}
+      bindings={data.bindings}
+      places={data.places}
+      projects={projects}
+      roots={data.roots}
+      onOpen={(threadId) => actions.open(threadId)}
+    />
+  );
   return (
     <div
       ref={treeRef}
@@ -1890,12 +1935,14 @@ function Tree(props: PluginThreadListProps) {
               compact={compact}
               onChange={handleViewModeChange}
             />
+            {recentClosedButton}
             {bulkToggleButton}
           </div>
         </>
       ) : (
         <div className="pf-search-row">
           {searchBox}
+          {recentClosedButton}
           {bulkToggleButton}
         </div>
       )}
