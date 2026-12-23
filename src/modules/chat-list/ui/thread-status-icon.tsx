@@ -20,12 +20,14 @@ function ThreadStatusGlyph({ status }: { status: ThreadStatus }) {
     return <span className="pf-status-unread-square" aria-hidden="true" />;
   }
   if (status === "working") {
+    // Reuse the menu's ellipsis so the working indicator keeps the same
+    // stroke weight instead of looking bolder than the row actions.
     return (
-      <span className="pf-loading-dots" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-      </span>
+      <Icon
+        name="MoreHorizontal"
+        className="pf-working-dots"
+        aria-hidden="true"
+      />
     );
   }
 

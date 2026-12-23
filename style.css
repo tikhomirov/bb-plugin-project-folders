@@ -2572,36 +2572,24 @@ body.pf-place-dragging * {
   border-radius: 2px;
   background: color-mix(in srgb, currentColor 35%, transparent);
 }
-.pf-loading-dots {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1.5px;
-  width: 12px;
-  height: 10px;
+/* The working indicator is the same ellipsis as the row menu, only pulsing:
+   the old filled dots read as a bolder icon than the menu they replace. */
+.pf-working-dots {
+  width: 18px;
+  height: 18px;
+  color: var(--pk-info, var(--timeline-accent));
+  animation: pf-working-pulse 1.2s ease-in-out infinite;
 }
-.pf-loading-dots > span {
-  width: 2.5px;
-  height: 2.5px;
-  flex: none;
-  border-radius: 50%;
-  background: currentColor;
-  animation: pf-dot-hop 900ms ease-in-out infinite;
+.pf-working-dots * {
+  stroke-width: 1.5px;
 }
-.pf-loading-dots > span:nth-child(2) {
-  animation-delay: 150ms;
-}
-.pf-loading-dots > span:nth-child(3) {
-  animation-delay: 300ms;
-}
-@keyframes pf-dot-hop {
+@keyframes pf-working-pulse {
   0%,
-  50%,
   100% {
-    transform: translateY(0);
+    opacity: 1;
   }
-  25% {
-    transform: translateY(-2px);
+  50% {
+    opacity: 0.45;
   }
 }
 @keyframes pf-spin {
@@ -2610,7 +2598,7 @@ body.pf-place-dragging * {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pf-loading-dots > span,
+  .pf-working-dots,
   .pf-status .pf-status-spinner,
   .pf-provider-status-ring.pf-state-working {
     animation: none;

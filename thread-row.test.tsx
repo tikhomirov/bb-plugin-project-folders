@@ -285,6 +285,8 @@ it("icon mode keeps the provider artwork and shows status separately", async () 
   });
   const working = await view.findByRole("img", { name: "Working" });
   expect(working.getAttribute("data-status-icon")).toBe("working");
+  expect(working.querySelector(".pf-working-dots")).toBeTruthy();
+  expect(working.querySelector(".pf-loading-dots")).toBeNull();
   view.lifecycle.unmount();
   state.display = "classic";
 });
