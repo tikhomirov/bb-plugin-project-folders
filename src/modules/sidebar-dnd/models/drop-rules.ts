@@ -16,6 +16,8 @@ export interface AcceptedChatMove {
   readonly folderId: string | null;
   readonly hostId: string;
   readonly sameDevice: boolean;
+  /** The chat changes project membership; its working folder stays put. */
+  readonly crossProject: boolean;
 }
 
 export type DropRefusalCode = "wrong-project" | "wrong-device";
@@ -56,6 +58,9 @@ export function isWrongRoot(
   context: DropRuleContext,
 ): boolean {
   if (!root || !context.groupByMachine) return false;
+  // A project change keeps the chat's environment, so the destination
+  // project's machine does not have to match the machine it runs on.
+  if (chat.projectId !== folder.projectId) return false;
   const chatRoot = rootForChat(chat, context.roots, context.groupByMachine);
   return Boolean(chatRoot && chatRoot.hostId !== folder.hostId);
 }
@@ -66,23 +71,24 @@ export function moveTargetForChat(
   root: boolean,
   context: DropRuleContext,
 ): AcceptedChatMove | null {
-  if (
-    !chat ||
-    chat.projectId !== folder.projectId ||
-    isWrongRoot(chat, folder, root, context)
-  ) {
+  if (!chat || isWrongRoot(chat, folder, root, context)) {
     return null;
   }
+  const crossProject = chat.projectId !== folder.projectId;
   return {
     chat,
     threadId: chat.id,
     projectId: folder.projectId,
     folderId: root ? null : folder.id,
     hostId: folder.hostId,
+    // A cross-project drop only changes project membership: the chat keeps
+    // its environment, so there is no workspace to move.
     sameDevice:
+      !crossProject &&
       Boolean(chat.environment) &&
       chat.host?.id === folder.hostId &&
       !isGroupFolder(folder),
+    crossProject,
   };
 }
 

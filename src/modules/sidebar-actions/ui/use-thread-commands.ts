@@ -13,6 +13,7 @@ export interface ThreadCommands {
     options?: Parameters<ReturnType<typeof useBbNavigate>["toCompose"]>[0],
   ): void;
   rename(threadId: string, title: string): Promise<void>;
+  moveToProject(threadId: string, projectId: string): Promise<void>;
   setPinned(threadId: string, pinned: boolean): Promise<void>;
   setRead(threadId: string, read: boolean): Promise<void>;
   archive(threadId: string): Promise<void>;
@@ -42,6 +43,15 @@ export function useThreadCommands(): ThreadCommands {
       async rename(threadId, title) {
         pfDebug("thread-commands", "rename", { threadId });
         await sdk.threads.update({ threadId, title });
+      },
+      async moveToProject(threadId, projectId) {
+        pfDebug("thread-commands", "move-project", { threadId, projectId });
+        // Our BB fork accepts projectId on threads.update, but the published
+        // plugin SDK type does not expose it yet.
+        await sdk.threads.update({
+          threadId,
+          projectId,
+        } as Parameters<typeof sdk.threads.update>[0] & { projectId: string });
       },
       async setPinned(threadId, pinned) {
         pfDebug("thread-commands", pinned ? "pin" : "unpin", { threadId });

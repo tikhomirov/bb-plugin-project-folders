@@ -50,8 +50,10 @@ export async function moveChats(args: {
   folder: Folder;
   root: boolean;
   context: DropRuleContext;
+  /** Changes a chat's project membership without moving its environment. */
+  moveProject?: (threadId: string, projectId: string) => Promise<void>;
 }): Promise<MoveChatsResult> {
-  const { rpc, chats, folder, root, context } = args;
+  const { rpc, chats, folder, root, context, moveProject } = args;
   const evaluation = evaluateDrop(chats, folder, root, context);
   const refusalReason = dropReasonText(evaluation.reasonCode);
 
@@ -73,7 +75,17 @@ export async function moveChats(args: {
 
   for (const item of evaluation.accepted) {
     try {
-      if (item.sameDevice) {
+      if (item.crossProject) {
+        if (!moveProject) {
+          throw new Error("Moving a chat to another project is unavailable");
+        }
+        await moveProject(item.threadId, item.projectId);
+        await rpc.call("thread_place", {
+          threadId: item.threadId,
+          projectId: item.projectId,
+          folderId: item.folderId,
+        });
+      } else if (item.sameDevice) {
         const result = await rpc.call("thread_move", {
           threadId: item.threadId,
           projectId: item.projectId,

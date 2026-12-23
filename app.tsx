@@ -927,6 +927,8 @@ function Tree(props: PluginThreadListProps) {
         folder,
         root,
         context: dropContext,
+        moveProject: (threadId, projectId) =>
+          actions.moveToProject(threadId, projectId),
       });
       if (result.moved === 0 && result.failures.length === 0) {
         if (result.refusalReason) setMoveError(result.refusalReason);
@@ -2152,9 +2154,32 @@ function Tree(props: PluginThreadListProps) {
             const bucketKey = "__pf_unplaced__";
             const bucketClosed = !filtering && isProjectClosed(bucketKey);
             const bucketUnread = unplacedBucketThreads.some((t) => !!t.isUnread);
+            const bucketRoot: Folder = {
+              id: "proj_personal",
+              projectId: "proj_personal",
+              hostId: "",
+              parentId: null,
+              name: label,
+              path: "@personal",
+              kind: "group",
+            };
+            dropTargetsRef.current.set(bucketKey, {
+              key: bucketKey,
+              folder: bucketRoot,
+              root: true,
+            });
             return (
               <div className="pf-project" key={bucketKey}>
-                <div className="pf-heading">
+                <div
+                  className={
+                    "pf-heading" +
+                    (activeDropKey === bucketKey ? " pf-drop-target" : "") +
+                    (activeDropKey === bucketKey && activeDropRefused
+                      ? " pf-drop-refused"
+                      : "")
+                  }
+                  data-pf-drop-key={bucketKey}
+                >
                   <button
                     className={"pf-label" + (bucketUnread ? " pf-unread" : "")}
                     onClick={() => !filtering && toggle(bucketKey, bucketClosed)}
