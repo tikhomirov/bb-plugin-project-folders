@@ -574,6 +574,16 @@ it("marks flagged chats with a flag marker on idle and active rows", async () =>
   view.lifecycle.unmount();
 });
 
+it("keeps the open chat marked above hover and multi-selection", () => {
+  const css = readFileSync("style.css", "utf8");
+  expect(css).toMatch(
+    /\.pf-thread\.pf-active\s*\{[^}]*var\(--state-active/,
+  );
+  expect(css).toMatch(
+    /\.pf-thread\.pf-active\.pf-selected\s*\{[^}]*var\(--state-active/,
+  );
+});
+
 it("tints flagged rows with a warning wash, including active and selected rows", () => {
   const css = readFileSync("style.css", "utf8");
   expect(css).not.toMatch(/\.pf-thread\.pf-flagged:not\(/);
@@ -584,7 +594,7 @@ it("tints flagged rows with a warning wash, including active and selected rows",
     /\.pf-thread\.pf-flagged\s*\{[^}]*in oklch/,
   );
   expect(css).toMatch(
-    /\.pf-thread\.pf-flagged\.pf-active\s*\{[^}]*in oklab[^}]*var\(--warning[^}]*var\(--accent\)/,
+    /\.pf-thread\.pf-flagged\.pf-active\s*\{[^}]*in oklab[^}]*var\(--warning[^}]*var\(--state-active/,
   );
   expect(css).toMatch(
     /\.pf-thread\.pf-flagged\.pf-selected\s*\{[^}]*in oklab[^}]*var\(--warning[^}]*var\(--state-hover\)/,

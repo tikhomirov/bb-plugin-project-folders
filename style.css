@@ -330,8 +330,10 @@
 .pf-unread {
   font-weight: 650;
 }
-.pf-active {
-  background: var(--accent);
+/* The open chat keeps a solid marker of its own, stronger than hover, so it
+   stays findable in a long tree. */
+.pf-thread.pf-active {
+  background: var(--state-active, var(--accent));
 }
 /* Flagged chats are "come back when there is time for review" markers
    independent of read state. Use oklab so near-neutral sidebar themes keep
@@ -349,7 +351,7 @@
   background: color-mix(
     in oklab,
     var(--warning, oklch(0.7 0.16 50)) 26%,
-    var(--accent)
+    var(--state-active, var(--accent))
   );
 }
 .pf-thread.pf-flagged.pf-selected {
@@ -1210,6 +1212,10 @@
 .pf-thread.pf-selected {
   background: var(--state-hover);
   box-shadow: inset 2px 0 0 var(--ink);
+}
+/* Being open outranks being multi-selected: the open chat keeps its marker. */
+.pf-thread.pf-active.pf-selected {
+  background: var(--state-active, var(--accent));
 }
 .pf-drag-ghost {
   position: fixed;
