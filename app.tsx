@@ -197,9 +197,15 @@ import {
 } from "./tree-layout";
 import "./style.css";
 import { errorText } from "./error-text";
+import type { SectionTransferProject } from "./move-dialog";
 
 const LazyMoveDialog = lazyComponent(() =>
   import("./move-dialog").then((m) => ({ default: m.MoveDialog })),
+);
+const LazySectionTransferDialog = lazyComponent(() =>
+  import("./move-dialog").then((m) => ({
+    default: m.SectionTransferDialog,
+  })),
 );
 const LazyProjectDialog = lazyComponent(
   () => import("./src/modules/management/ui/dialogs/project-dialog"),
@@ -339,6 +345,7 @@ function FolderHeading({
   onConfigure,
   onProjectSettings,
   onMove,
+  onTransferSection,
   onRename,
   onRemove,
   onArchive,
@@ -387,6 +394,7 @@ function FolderHeading({
   /** The plugin's own project settings page; keeps the sidebar tree put. */
   onProjectSettings?: () => void;
   onMove: () => void;
+  onTransferSection?: () => void;
   onRename: () => void;
   onRemove: () => void;
   onArchive: () => void;
@@ -656,6 +664,12 @@ function FolderHeading({
               {t("Настройка")}
             </DropdownMenuItem>
           )}
+          {!root && !group && onTransferSection && (
+            <DropdownMenuItem onSelect={onTransferSection}>
+              <Icon name="MoveTo" />
+              {t("Переместить в проект…")}
+            </DropdownMenuItem>
+          )}
           {root && onAssignProjectGroup && (
             <DropdownMenuItem onSelect={onAssignProjectGroup}>
               <Icon name="MoveTo" />
@@ -859,6 +873,9 @@ function Tree(props: PluginThreadListProps) {
     name: string;
   } | null>(null);
   const [movingProject, setMovingProject] = useState<Folder | null>(null);
+  const [transferringSection, setTransferringSection] = useState<Folder | null>(
+    null,
+  );
   const [movingChats, setMovingChats] = useState<readonly PluginSidebarThread[]>(
     [],
   );
@@ -1038,6 +1055,20 @@ function Tree(props: PluginThreadListProps) {
     const res = await rpc.call("section_bb_id", { folderId });
     return res.bbSectionId;
   };
+  const transferSectionToProject = async (
+    folder: Folder,
+    targetProjectId: string,
+  ) => {
+    try {
+      await rpc.call("section_transfer", {
+        folderId: folder.id,
+        targetProjectId,
+      });
+      refresh();
+    } catch (e) {
+      showPluginError(e);
+    }
+  };
   const placeDrag = usePlaceDrag({
     disabled: moveBusy || pointerDrag.isDragging,
     onDropComposer: (item, composer) => {
@@ -1050,7 +1081,35 @@ function Tree(props: PluginThreadListProps) {
         composer,
       });
     },
+    onDropHeading: (item, dropKey) => {
+      if (item.root || item.group) return;
+      const target = dropTargetsRef.current.get(dropKey);
+      if (!target) return;
+      const targetProjectId = target.folder.projectId;
+      if (targetProjectId === item.folder.projectId) return;
+      void transferSectionToProject(item.folder, targetProjectId);
+    },
   });
+  const transferProjectsFor = (
+    folder: Folder | null,
+  ): SectionTransferProject[] => {
+    if (!folder) return [];
+    const seen = new Set<string>();
+    const projects: SectionTransferProject[] = [];
+    for (const root of data.roots) {
+      if (root.hostId !== folder.hostId) continue;
+      if (root.projectId === folder.projectId) continue;
+      if (seen.has(root.projectId)) continue;
+      seen.add(root.projectId);
+      projects.push({
+        projectId: root.projectId,
+        name: root.name,
+        hostId: root.hostId,
+        rootPath: root.path,
+      });
+    }
+    return projects;
+  };
 
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -1819,6 +1878,9 @@ function Tree(props: PluginThreadListProps) {
               : undefined
           }
           onMove={() => setMovingProject(f)}
+          onTransferSection={
+            !root && !group ? () => setTransferringSection(f) : undefined
+          }
           onRename={() =>
             setModal({ action: "rename", target, folder: f, level })
           }
@@ -2734,6 +2796,14 @@ function Tree(props: PluginThreadListProps) {
           <LazyMoveDialog
             folder={movingProject}
             onClose={() => setMovingProject(null)}
+            onMoved={refresh}
+          />
+        )}
+        {transferringSection && (
+          <LazySectionTransferDialog
+            folder={transferringSection}
+            projects={transferProjectsFor(transferringSection)}
+            onClose={() => setTransferringSection(null)}
             onMoved={refresh}
           />
         )}

@@ -29,6 +29,11 @@ export interface UsePlaceDragOptions {
     item: DraggablePlaceItem,
     composer: PluginComposerApi,
   ) => void;
+  /** Pointer released over a sidebar heading (`.pf-heading[data-pf-drop-key]`). */
+  readonly onDropHeading?: (
+    item: DraggablePlaceItem,
+    dropKey: string,
+  ) => void;
 }
 
 function isAuxiliaryControl(target: EventTarget | null): boolean {
@@ -40,16 +45,48 @@ function isAuxiliaryControl(target: EventTarget | null): boolean {
   );
 }
 
+function findHeadingAtPoint(x: number, y: number): HTMLElement | null {
+  const hits: Element[] =
+    typeof document.elementsFromPoint === "function"
+      ? document.elementsFromPoint(x, y)
+      : (() => {
+          const hit =
+            typeof document.elementFromPoint === "function"
+              ? document.elementFromPoint(x, y)
+              : null;
+          return hit ? [hit] : [];
+        })();
+  for (const hit of hits) {
+    if (!(hit instanceof Element)) continue;
+    const heading = hit.closest<HTMLElement>(
+      ".pf-heading[data-pf-drop-key]",
+    );
+    if (heading) return heading;
+  }
+  return null;
+}
+
 export function usePlaceDrag({
   disabled,
   fallbackComposer,
   onDropComposer,
+  onDropHeading,
 }: UsePlaceDragOptions) {
   const [activeDrag, setActiveDrag] = useState<ActivePlaceDrag | null>(null);
   const suppressClickRef = useRef(false);
   const cleanupRef = useRef<(() => void) | null>(null);
-  const latestRef = useRef({ disabled, fallbackComposer, onDropComposer });
-  latestRef.current = { disabled, fallbackComposer, onDropComposer };
+  const latestRef = useRef({
+    disabled,
+    fallbackComposer,
+    onDropComposer,
+    onDropHeading,
+  });
+  latestRef.current = {
+    disabled,
+    fallbackComposer,
+    onDropComposer,
+    onDropHeading,
+  };
 
   useEffect(() => () => cleanupRef.current?.(), []);
 
@@ -161,7 +198,20 @@ export function usePlaceDrag({
           });
           latestRef.current.onDropComposer(item, hit.composer);
         } else {
-          pfDebug("place-dnd", "cancel", { reason: "outside-composer" });
+          const heading = findHeadingAtPoint(
+            upEvent.clientX,
+            upEvent.clientY,
+          );
+          const dropKey = heading?.dataset.pfDropKey;
+          if (dropKey && latestRef.current.onDropHeading) {
+            pfDebug("place-dnd", "drop-heading", {
+              kind: item.root ? "project" : item.group ? "group" : "section",
+              dropKey,
+            });
+            latestRef.current.onDropHeading(item, dropKey);
+          } else {
+            pfDebug("place-dnd", "cancel", { reason: "outside-composer" });
+          }
         }
       };
 
