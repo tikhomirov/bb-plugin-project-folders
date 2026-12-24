@@ -460,9 +460,12 @@ export function makeSectionMoves(
           project: target.name,
         });
       const targetRoot = resolveRemote(source.path);
+      const inTargetRoot = within(folder.path, targetRoot);
       const baseName = basenameRemote(folder.path) || folder.name;
       let destination: string;
-      if (input.destination !== undefined) {
+      if (inTargetRoot) {
+        destination = folder.path;
+      } else if (input.destination !== undefined) {
         if (
           !isAbsoluteRemote(input.destination) ||
           /[\x00-\x1f]/.test(input.destination)
@@ -475,7 +478,10 @@ export function makeSectionMoves(
       } else {
         destination = resolveRemote(joinRemote(targetRoot, baseName));
       }
-      if (!within(destination, targetRoot) || destination === targetRoot)
+      if (
+        !inTargetRoot &&
+        (!within(destination, targetRoot) || destination === targetRoot)
+      )
         throw userError("sec_transfer_outside_target", {
           section: folder.name,
           path: destination,
@@ -544,6 +550,7 @@ export function makeSectionMoves(
       const canonical = (p: string) => deps.canonical(folder.hostId, p);
       const envs = await listAll((p) => bb.sdk.environments.list(p));
       if (
+        !inTargetRoot &&
         envs.some(
           (e) =>
             e.hostId === folder.hostId &&
@@ -594,7 +601,7 @@ export function makeSectionMoves(
                 continue;
               if (seen.has(t.id)) continue;
               seen.add(t.id);
-              if (busyThread(t))
+              if (busyThread(t) && !inTargetRoot)
                 throw userError("sec_running_chats", {
                   section: folder.name,
                   chat: t.title || t.id,
@@ -607,32 +614,36 @@ export function makeSectionMoves(
       };
       await collectThreads();
 
-      const existence = (
-        await bb.sdk.hosts.pathsExist({
-          hostId: folder.hostId,
-          paths: [folder.path, destination],
-        })
-      ).existence;
-      const srcExists = Boolean(existence[folder.path]);
-      const dstExists = Boolean(existence[destination]);
-      if (!srcExists && !dstExists)
-        throw userError("sec_neither_path_found", {
-          section: folder.name,
-          path: folder.path,
-          destination,
-        });
-      if (!srcExists && !saved)
-        throw userError("sec_transfer_destination_exists", {
-          path: destination,
-        });
       let moved = false;
-      if (srcExists) {
-        const probe = await host.call(
-          "inspect",
-          { source: folder.path, destination },
-          { hostId: folder.hostId },
-        );
-        moved = probe.moved;
+      let srcExistsForMove = false;
+      if (!inTargetRoot) {
+        const existence = (
+          await bb.sdk.hosts.pathsExist({
+            hostId: folder.hostId,
+            paths: [folder.path, destination],
+          })
+        ).existence;
+        const srcExists = Boolean(existence[folder.path]);
+        const dstExists = Boolean(existence[destination]);
+        if (!srcExists && !dstExists)
+          throw userError("sec_neither_path_found", {
+            section: folder.name,
+            path: folder.path,
+            destination,
+          });
+        if (!srcExists && !saved)
+          throw userError("sec_transfer_destination_exists", {
+            path: destination,
+          });
+        if (srcExists) {
+          const probe = await host.call(
+            "inspect",
+            { source: folder.path, destination },
+            { hostId: folder.hostId },
+          );
+          moved = probe.moved;
+        }
+        srcExistsForMove = srcExists;
       }
       m = saved ?? {
         folderId: folder.id,
@@ -652,24 +663,26 @@ export function makeSectionMoves(
       deps.changed();
       await deps.pendingExports();
       const threads = await collectThreads();
-      for (const t of threads)
-        await bb.sdk.threads.stop({ threadId: t.id });
-      if (srcExists && !moved)
-        await host.call(
-          "move",
-          {
-            source: folder.path,
-            destination,
-            ...(leaveSymlink ? {} : { leaveSymlink: false }),
-          },
-          { hostId: folder.hostId },
-        );
-      else if (!srcExists && leaveSymlink)
-        await host.call(
-          "link",
-          { source: folder.path, destination },
-          { hostId: folder.hostId },
-        );
+      if (!inTargetRoot) {
+        for (const t of threads)
+          await bb.sdk.threads.stop({ threadId: t.id });
+        if (srcExistsForMove && !moved)
+          await host.call(
+            "move",
+            {
+              source: folder.path,
+              destination,
+              ...(leaveSymlink ? {} : { leaveSymlink: false }),
+            },
+            { hostId: folder.hostId },
+          );
+        else if (!srcExistsForMove && leaveSymlink)
+          await host.call(
+            "link",
+            { source: folder.path, destination },
+            { hostId: folder.hostId },
+          );
+      }
       for (const t of threads)
         await bb.sdk.threads.update({
           threadId: t.id,

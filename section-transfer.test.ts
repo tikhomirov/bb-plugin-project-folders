@@ -15,6 +15,8 @@ import {
   makeThreadResponse,
 } from "@get-bb/plugin-sdk/testing";
 import { inspectMove, moveDirectory, linkDirectory } from "./move-files";
+import { errorCatalog } from "./errors/catalog";
+import { parseUserError } from "./user-error";
 import plugin from "./server";
 
 type FolderRow = {
@@ -28,7 +30,13 @@ type FolderRow = {
   kind: string;
 };
 
-async function setup(options: { active?: boolean; foreignEnv?: boolean } = {}) {
+async function setup(
+  options: {
+    active?: boolean;
+    foreignEnv?: boolean;
+    foreignEnvRelative?: string;
+  } = {},
+) {
   const base = await realpath(
     await mkdtemp(path.join(os.tmpdir(), "bb-section-transfer-test-")),
   );
@@ -40,6 +48,7 @@ async function setup(options: { active?: boolean; foreignEnv?: boolean } = {}) {
   let foreignEnv = options.foreignEnv ?? false;
   let failNextMove = false;
   const threadUpdates: Record<string, unknown>[] = [];
+  const hostCalls: string[] = [];
   const projects = [
     {
       id: "p1",
@@ -93,6 +102,7 @@ async function setup(options: { active?: boolean; foreignEnv?: boolean } = {}) {
     agentSkillIds: ["project-folders"],
     experimental_hostEntry: true,
     experimental_callHostRpc: async (call) => {
+      hostCalls.push(call.method);
       if (call.method === "inspect") return inspectMove(call.input as never);
       if (call.method === "link") return linkDirectory(call.input as never);
       if (call.method === "move") {
@@ -131,7 +141,9 @@ async function setup(options: { active?: boolean; foreignEnv?: boolean } = {}) {
                     id: "env-foreign",
                     projectId: "p3",
                     hostId: "h1",
-                    path: path.join(root1, "work"),
+                    path: options.foreignEnvRelative
+                      ? path.join(base, options.foreignEnvRelative)
+                      : path.join(root1, "work"),
                     status: "ready",
                   },
                 ]
@@ -217,6 +229,7 @@ async function setup(options: { active?: boolean; foreignEnv?: boolean } = {}) {
     call,
     createSection,
     threadUpdates,
+    hostCalls,
     setActive: (value: boolean) => {
       active = value;
     },
@@ -231,6 +244,32 @@ async function setup(options: { active?: boolean; foreignEnv?: boolean } = {}) {
       await rm(base, { recursive: true, force: true });
     },
   };
+}
+
+async function createSectionAt(
+  f: Awaited<ReturnType<typeof setup>>,
+  projectId: string,
+  name: string,
+  relativePath: string,
+  folderPath: string,
+  parentId: string | null = null,
+) {
+  const section = await f.createSection(
+    projectId,
+    name,
+    relativePath,
+    parentId,
+  );
+  await mkdir(folderPath, { recursive: true });
+  f.db
+    .prepare("UPDATE folders SET path=? WHERE id=?")
+    .run(folderPath, section.id);
+  f.db
+    .prepare("UPDATE folder_paths SET path=? WHERE folderId=? AND hostId=?")
+    .run(folderPath, section.id, section.hostId);
+  if (path.resolve(section.path) !== path.resolve(folderPath))
+    await rm(section.path, { recursive: true, force: true });
+  return { ...section, path: folderPath };
 }
 
 async function expectSectionTransferRejected(
@@ -613,6 +652,343 @@ describe("section_transfer", () => {
           .prepare("SELECT projectId, path FROM folders WHERE id=?")
           .get(section.id) as { projectId: string; path: string };
         expect(row).toEqual({ projectId: "p2", path: destination });
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "transfers a section whose path equals the target root without moving files or rejecting a foreign environment",
+    async () => {
+      const f = await setup({
+        foreignEnv: true,
+        foreignEnvRelative: "project-two",
+      });
+      try {
+        const section = await createSectionAt(
+          f,
+          "p1",
+          "Root section",
+          "work",
+          f.root2,
+        );
+        await writeFile(path.join(f.root2, "keep.txt"), "keep");
+        f.db
+          .prepare("INSERT OR REPLACE INTO thread_places VALUES (?,?,?)")
+          .run("t1", "p1", section.id);
+        f.db
+          .prepare("INSERT INTO bb_section_imports VALUES (?,?,?)")
+          .run("bb-section-root", "p1", section.id);
+
+        const result = await f.call("section_transfer", {
+          folderId: section.id,
+          targetProjectId: "p2",
+        });
+
+        expect(result).toEqual({ destination: f.root2, complete: true });
+        expect(f.hostCalls).not.toContain("move");
+        expect(f.hostCalls).not.toContain("link");
+        expect((await lstat(f.root2)).isDirectory()).toBe(true);
+        expect((await lstat(f.root2)).isSymbolicLink()).toBe(false);
+        expect(await readFile(path.join(f.root2, "keep.txt"), "utf8")).toBe(
+          "keep",
+        );
+        expect(
+          await lstat(path.join(f.root2, "project-two")).then(
+            () => true,
+            () => false,
+          ),
+        ).toBe(false);
+
+        const row = f.db
+          .prepare("SELECT * FROM folders WHERE id=?")
+          .get(section.id) as FolderRow;
+        expect(row).toMatchObject({
+          projectId: "p2",
+          path: f.root2,
+          parentId: null,
+        });
+        const pathRow = f.db
+          .prepare(
+            "SELECT path FROM folder_paths WHERE folderId=? AND hostId=?",
+          )
+          .get(section.id, "h1") as { path: string };
+        expect(pathRow).toEqual({ path: f.root2 });
+        const places = f.db
+          .prepare(
+            "SELECT threadId, projectId, folderId FROM thread_places ORDER BY threadId",
+          )
+          .all() as { threadId: string; projectId: string; folderId: string }[];
+        expect(places).toEqual([
+          { threadId: "t1", projectId: "p2", folderId: section.id },
+        ]);
+        const imports = f.db
+          .prepare(
+            "SELECT bbSectionId, projectId, folderId FROM bb_section_imports ORDER BY bbSectionId",
+          )
+          .all() as {
+          bbSectionId: string;
+          projectId: string;
+          folderId: string;
+        }[];
+        expect(imports).toEqual([
+          {
+            bbSectionId: "bb-section-root",
+            projectId: "p2",
+            folderId: section.id,
+          },
+        ]);
+        expect(f.threadUpdates).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ threadId: "t1", projectId: "p2" }),
+          ]),
+        );
+        expect(await f.call("pending_section_moves", null)).toEqual([]);
+        const journal = f.db
+          .prepare("SELECT data FROM section_moves WHERE folderId=?")
+          .get(section.id) as { data: string } | undefined;
+        expect(journal).toBeTruthy();
+        expect(JSON.parse(journal!.data)).toMatchObject({
+          complete: true,
+          toProjectId: "p2",
+        });
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "transfers a section nested inside the target root with its subsection without moving files",
+    async () => {
+      const f = await setup({
+        foreignEnv: true,
+        foreignEnvRelative: "project-two/sub",
+      });
+      try {
+        const section = await f.createSection("p1", "Nested root", "work");
+        const child = await f.createSection(
+          "p1",
+          "Child",
+          "work/child",
+          section.id,
+        );
+        const targetPath = path.join(f.root2, "sub");
+        const childPath = path.join(targetPath, "child");
+        await mkdir(childPath, { recursive: true });
+        await writeFile(path.join(targetPath, "keep.txt"), "keep");
+        await writeFile(path.join(childPath, "child.txt"), "child");
+        for (const [id, p] of [
+          [section.id, targetPath],
+          [child.id, childPath],
+        ] as const) {
+          f.db.prepare("UPDATE folders SET path=? WHERE id=?").run(p, id);
+          f.db
+            .prepare(
+              "UPDATE folder_paths SET path=? WHERE folderId=? AND hostId=?",
+            )
+            .run(p, id, "h1");
+        }
+        await rm(path.join(f.root1, "work"), {
+          recursive: true,
+          force: true,
+        });
+        f.db
+          .prepare("INSERT OR REPLACE INTO thread_places VALUES (?,?,?)")
+          .run("t1", "p1", section.id);
+        f.db
+          .prepare("INSERT OR REPLACE INTO thread_places VALUES (?,?,?)")
+          .run("t2", "p1", child.id);
+        f.db
+          .prepare("INSERT INTO bb_section_imports VALUES (?,?,?)")
+          .run("bb-section-root", "p1", section.id);
+        f.db
+          .prepare("INSERT INTO bb_section_imports VALUES (?,?,?)")
+          .run("bb-section-child", "p1", child.id);
+
+        const result = await f.call("section_transfer", {
+          folderId: section.id,
+          targetProjectId: "p2",
+        });
+
+        expect(result).toEqual({ destination: targetPath, complete: true });
+        expect(f.hostCalls).not.toContain("move");
+        expect(f.hostCalls).not.toContain("link");
+        expect((await lstat(targetPath)).isDirectory()).toBe(true);
+        expect((await lstat(targetPath)).isSymbolicLink()).toBe(false);
+        expect(await readFile(path.join(targetPath, "keep.txt"), "utf8")).toBe(
+          "keep",
+        );
+        expect(await readFile(path.join(childPath, "child.txt"), "utf8")).toBe(
+          "child",
+        );
+
+        const rows = f.db
+          .prepare("SELECT * FROM folders WHERE id IN (?,?)")
+          .all(section.id, child.id) as FolderRow[];
+        const moved = rows.find((x) => x.id === section.id)!;
+        const movedChild = rows.find((x) => x.id === child.id)!;
+        expect(moved).toMatchObject({
+          projectId: "p2",
+          path: targetPath,
+          parentId: null,
+        });
+        expect(movedChild).toMatchObject({
+          projectId: "p2",
+          path: childPath,
+          parentId: section.id,
+        });
+        const pathRows = f.db
+          .prepare(
+            "SELECT folderId, hostId, path FROM folder_paths WHERE folderId IN (?,?)",
+          )
+          .all(section.id, child.id) as {
+          folderId: string;
+          hostId: string;
+          path: string;
+        }[];
+        expect(pathRows).toEqual(
+          expect.arrayContaining([
+            { folderId: section.id, hostId: "h1", path: targetPath },
+            { folderId: child.id, hostId: "h1", path: childPath },
+          ]),
+        );
+        const places = f.db
+          .prepare(
+            "SELECT threadId, projectId, folderId FROM thread_places ORDER BY threadId",
+          )
+          .all() as { threadId: string; projectId: string; folderId: string }[];
+        expect(places).toEqual([
+          { threadId: "t1", projectId: "p2", folderId: section.id },
+          { threadId: "t2", projectId: "p2", folderId: child.id },
+        ]);
+        const imports = f.db
+          .prepare(
+            "SELECT bbSectionId, projectId, folderId FROM bb_section_imports ORDER BY bbSectionId",
+          )
+          .all() as {
+          bbSectionId: string;
+          projectId: string;
+          folderId: string;
+        }[];
+        expect(imports).toEqual([
+          {
+            bbSectionId: "bb-section-child",
+            projectId: "p2",
+            folderId: child.id,
+          },
+          {
+            bbSectionId: "bb-section-root",
+            projectId: "p2",
+            folderId: section.id,
+          },
+        ]);
+        expect(f.threadUpdates).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ threadId: "t1", projectId: "p2" }),
+            expect.objectContaining({ threadId: "t2", projectId: "p2" }),
+          ]),
+        );
+        expect(await f.call("pending_section_moves", null)).toEqual([]);
+        const journal = f.db
+          .prepare("SELECT data FROM section_moves WHERE folderId=?")
+          .get(section.id) as { data: string } | undefined;
+        expect(journal).toBeTruthy();
+        expect(JSON.parse(journal!.data)).toMatchObject({
+          complete: true,
+          toProjectId: "p2",
+        });
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  it("rejects transferring a section whose destination path already exists in the target project", async () => {
+    const f = await setup();
+    try {
+      const existing = await createSectionAt(
+        f,
+        "p2",
+        "Existing root",
+        "work",
+        f.root2,
+      );
+      const section = await createSectionAt(
+        f,
+        "p1",
+        "Root section",
+        "source-work",
+        f.root2,
+      );
+
+      let error: unknown;
+      try {
+        await f.call("section_transfer", {
+          folderId: section.id,
+          targetProjectId: "p2",
+        });
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error, "section_transfer must reject").toBeTruthy();
+      const message = error instanceof Error ? error.message : String(error);
+      expect(parseUserError(message)?.id).toBe(
+        "sec_transfer_destination_exists",
+      );
+      expect(f.hostCalls).not.toContain("move");
+      expect(f.hostCalls).not.toContain("link");
+
+      const rows = f.db
+        .prepare("SELECT * FROM folders WHERE id IN (?,?)")
+        .all(section.id, existing.id) as FolderRow[];
+      expect(rows.find((x) => x.id === section.id)).toMatchObject({
+        projectId: "p1",
+        path: f.root2,
+      });
+      expect(rows.find((x) => x.id === existing.id)).toMatchObject({
+        projectId: "p2",
+        path: f.root2,
+      });
+      expect(await f.call("pending_section_moves", null)).toEqual([]);
+    } finally {
+      await f.close();
+    }
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "rejects a normal transfer with a foreign environment using a plain explanation",
+    async () => {
+      const f = await setup({ foreignEnv: true });
+      try {
+        const section = await f.createSection("p1", "Work", "work");
+        let error: unknown;
+        try {
+          await f.call("section_transfer", {
+            folderId: section.id,
+            targetProjectId: "p2",
+          });
+        } catch (caught) {
+          error = caught;
+        }
+        expect(error, "section_transfer must reject").toBeTruthy();
+        const message = error instanceof Error ? error.message : String(error);
+        expect(parseUserError(message)?.id).toBe("sec_foreign_env");
+        expect(message).not.toMatch(/working folder/i);
+        expect(message).toMatch(/chat from another project/i);
+        expect(errorCatalog.sec_foreign_env.ru).not.toContain("рабочая папка");
+        expect(errorCatalog.sec_foreign_env.ru).toContain(
+          "чат из другого проекта",
+        );
+        expect(errorCatalog.sec_foreign_env.en).not.toMatch(/working folder/i);
+        expect(errorCatalog.sec_foreign_env.en).toMatch(
+          /chat from another project/i,
+        );
+        expect(await f.call("pending_section_moves", null)).toEqual([]);
+        expect(
+          (await lstat(path.join(f.root1, "work"))).isDirectory(),
+        ).toBe(true);
       } finally {
         await f.close();
       }
