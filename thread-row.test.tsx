@@ -586,16 +586,16 @@ it("keeps the open chat marked above hover and multi-selection", () => {
   );
 });
 
-it("draws the working dots on the menu ellipsis geometry with crisp hops", () => {
+it("draws the working dots on the menu ellipsis geometry with smooth hops", () => {
   const css = readFileSync("style.css", "utf8");
   const dots = /\.pf-loading-dots\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
   expect(dots).toMatch(/width:\s*18px/);
   expect(dots).toMatch(/height:\s*18px/);
   const dot = /\.pf-loading-dots circle\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
   expect(dot).toMatch(/fill:\s*currentColor/);
-  expect(dot).toMatch(/animation:\s*pf-dot-hop 900ms steps\(1, end\)/);
+  expect(dot).toMatch(/animation:\s*pf-dot-hop 900ms ease-in-out infinite/);
   expect(css).toMatch(
-    /@keyframes pf-dot-hop\s*\{[\s\S]*25%\s*\{\s*cy:\s*5\.375px/,
+    /@keyframes pf-dot-hop\s*\{[\s\S]*25%\s*\{\s*cy:\s*7\.375px/,
   );
   expect(css).not.toMatch(/\.pf-working-dots|pf-working-pulse|\.pf-loading-dots > span/);
   expect(css).toMatch(

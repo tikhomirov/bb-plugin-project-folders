@@ -2580,9 +2580,8 @@ body.pf-place-dragging * {
 }
 /* Solid circles on the same 18px geometry as MoreHorizontal: the menu
    ellipsis has a 2.625px outer dot diameter and a 4.5px centre pitch.
-   Animate the circle's cy with whole-step keyframes instead of a transform:
-   every dot stays pixel-identical to the static menu dots, including the
-   rows while one of them is hopping. */
+   Animate the circle's cy rather than a transform so the dots keep their
+   static shape and the staggered hop stays smooth. */
 .pf-loading-dots {
   display: block;
   width: 18px;
@@ -2591,7 +2590,7 @@ body.pf-place-dragging * {
 }
 .pf-loading-dots circle {
   fill: currentColor;
-  animation: pf-dot-hop 900ms steps(1, end) infinite;
+  animation: pf-dot-hop 900ms ease-in-out infinite;
 }
 .pf-loading-dots circle:nth-child(2) {
   animation-delay: 150ms;
@@ -2606,7 +2605,7 @@ body.pf-place-dragging * {
     cy: 9.375px;
   }
   25% {
-    cy: 5.375px;
+    cy: 7.375px;
   }
 }
 @keyframes pf-spin {
