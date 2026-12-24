@@ -20,12 +20,20 @@ function ThreadStatusGlyph({ status }: { status: ThreadStatus }) {
     return <span className="pf-status-unread-square" aria-hidden="true" />;
   }
   if (status === "working") {
+    // Solid dots on the same 18px geometry as MoreHorizontal: each dot has
+    // the menu ellipsis's 2.625px outer diameter and 4.5px centre pitch.
     return (
-      <span className="pf-loading-dots" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-      </span>
+      <svg
+        className="pf-loading-dots"
+        viewBox="0 0 18 18"
+        width="18"
+        height="18"
+        aria-hidden="true"
+      >
+        <circle cx="4.5034" cy="9.375" r="1.3125" />
+        <circle cx="9.0034" cy="9.375" r="1.3125" />
+        <circle cx="13.5034" cy="9.375" r="1.3125" />
+      </svg>
     );
   }
 

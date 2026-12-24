@@ -2578,39 +2578,35 @@ body.pf-place-dragging * {
   border-radius: 2px;
   background: color-mix(in srgb, currentColor 35%, transparent);
 }
-/* Three solid dots that hop in turn. Their size matches the MoreHorizontal
-   menu ellipsis at 18px: each dot has a 2.625px outer diameter and a 4.5px
-   centre pitch (2.625px dot + 1.875px gap). */
+/* Solid circles on the same 18px geometry as MoreHorizontal: the menu
+   ellipsis has a 2.625px outer dot diameter and a 4.5px centre pitch.
+   Animate the circle's cy with whole-step keyframes instead of a transform:
+   every dot stays pixel-identical to the static menu dots, including the
+   rows while one of them is hopping. */
 .pf-loading-dots {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1.875px;
-  width: 12px;
-  height: 10px;
+  display: block;
+  width: 18px;
+  height: 18px;
+  overflow: visible;
 }
-.pf-loading-dots > span {
-  width: 2.625px;
-  height: 2.625px;
-  flex: none;
-  border-radius: 50%;
-  background: currentColor;
-  animation: pf-dot-hop 900ms ease-in-out infinite;
+.pf-loading-dots circle {
+  fill: currentColor;
+  animation: pf-dot-hop 900ms steps(1, end) infinite;
 }
-.pf-loading-dots > span:nth-child(2) {
+.pf-loading-dots circle:nth-child(2) {
   animation-delay: 150ms;
 }
-.pf-loading-dots > span:nth-child(3) {
+.pf-loading-dots circle:nth-child(3) {
   animation-delay: 300ms;
 }
 @keyframes pf-dot-hop {
   0%,
   50%,
   100% {
-    transform: translateY(0);
+    cy: 9.375px;
   }
   25% {
-    transform: translateY(-2px);
+    cy: 5.375px;
   }
 }
 @keyframes pf-spin {
@@ -2619,7 +2615,7 @@ body.pf-place-dragging * {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pf-loading-dots > span,
+  .pf-loading-dots circle,
   .pf-status .pf-status-spinner,
   .pf-provider-status-ring.pf-state-working {
     animation: none;

@@ -286,7 +286,7 @@ it("icon mode keeps the provider artwork and shows status separately", async () 
   const working = await view.findByRole("img", { name: "Working" });
   expect(working.getAttribute("data-status-icon")).toBe("working");
   expect(working.querySelector(".pf-loading-dots")).toBeTruthy();
-  expect(working.querySelectorAll(".pf-loading-dots > span")).toHaveLength(3);
+  expect(working.querySelectorAll(".pf-loading-dots circle")).toHaveLength(3);
   expect(working.querySelector(".pf-working-dots")).toBeNull();
   expect(working.querySelector('[data-icon="MoreHorizontal"]')).toBeNull();
   view.lifecycle.unmount();
@@ -586,22 +586,20 @@ it("keeps the open chat marked above hover and multi-selection", () => {
   );
 });
 
-it("matches the three-dot working indicator to the default menu dot size", () => {
+it("draws the working dots on the menu ellipsis geometry with crisp hops", () => {
   const css = readFileSync("style.css", "utf8");
   const dots = /\.pf-loading-dots\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-  expect(dots).toMatch(/gap:\s*1\.875px/);
-  expect(dots).toMatch(/width:\s*12px/);
-  expect(dots).toMatch(/height:\s*10px/);
-  const dot = /\.pf-loading-dots > span\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-  expect(dot).toMatch(/width:\s*2\.625px/);
-  expect(dot).toMatch(/height:\s*2\.625px/);
-  expect(dot).toMatch(/border-radius:\s*50%/);
-  expect(dot).toMatch(/background:\s*currentColor/);
-  expect(dot).not.toMatch(/\bcolor:/);
-  expect(dot).toMatch(/animation:\s*pf-dot-hop/);
-  expect(css).not.toMatch(/\.pf-working-dots|pf-working-pulse/);
+  expect(dots).toMatch(/width:\s*18px/);
+  expect(dots).toMatch(/height:\s*18px/);
+  const dot = /\.pf-loading-dots circle\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  expect(dot).toMatch(/fill:\s*currentColor/);
+  expect(dot).toMatch(/animation:\s*pf-dot-hop 900ms steps\(1, end\)/);
   expect(css).toMatch(
-    /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*\.pf-loading-dots > span/,
+    /@keyframes pf-dot-hop\s*\{[\s\S]*25%\s*\{\s*cy:\s*5\.375px/,
+  );
+  expect(css).not.toMatch(/\.pf-working-dots|pf-working-pulse|\.pf-loading-dots > span/);
+  expect(css).toMatch(
+    /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*\.pf-loading-dots circle/,
   );
 });
 
