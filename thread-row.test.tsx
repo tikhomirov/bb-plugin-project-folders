@@ -584,6 +584,20 @@ it("keeps the open chat marked above hover and multi-selection", () => {
   );
 });
 
+it("keeps the working ellipsis the same color and weight as the menu ellipsis", () => {
+  const css = readFileSync("style.css", "utf8");
+  const block = /\.pf-working-dots\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  expect(block).toMatch(/width:\s*18px/);
+  expect(block).toMatch(/height:\s*18px/);
+  expect(block).not.toMatch(/\bcolor:/);
+  expect(block).not.toMatch(/--pk-info|--timeline-accent/);
+  expect(css).toMatch(/\.pf-working-dots \*\s*\{[^}]*stroke-width:\s*1\.5px/);
+  const pulse = /@keyframes pf-working-pulse\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+  const low = /50%\s*\{[^}]*opacity:\s*([\d.]+)/.exec(pulse)?.[1];
+  expect(low).toBeTruthy();
+  expect(Number(low)).toBeGreaterThanOrEqual(0.65);
+});
+
 it("tints flagged rows with a warning wash, including active and selected rows", () => {
   const css = readFileSync("style.css", "utf8");
   expect(css).not.toMatch(/\.pf-thread\.pf-flagged:not\(/);
