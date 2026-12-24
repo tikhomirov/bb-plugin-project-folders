@@ -586,15 +586,15 @@ it("keeps the open chat marked above hover and multi-selection", () => {
   );
 });
 
-it("keeps the three-dot working indicator with lighter dots", () => {
+it("matches the three-dot working indicator to the default menu dot size", () => {
   const css = readFileSync("style.css", "utf8");
   const dots = /\.pf-loading-dots\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-  expect(dots).toMatch(/gap:\s*1\.5px/);
+  expect(dots).toMatch(/gap:\s*1\.875px/);
   expect(dots).toMatch(/width:\s*12px/);
   expect(dots).toMatch(/height:\s*10px/);
   const dot = /\.pf-loading-dots > span\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-  expect(dot).toMatch(/width:\s*2px/);
-  expect(dot).toMatch(/height:\s*2px/);
+  expect(dot).toMatch(/width:\s*2\.625px/);
+  expect(dot).toMatch(/height:\s*2\.625px/);
   expect(dot).toMatch(/border-radius:\s*50%/);
   expect(dot).toMatch(/background:\s*currentColor/);
   expect(dot).not.toMatch(/\bcolor:/);

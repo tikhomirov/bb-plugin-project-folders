@@ -2578,20 +2578,20 @@ body.pf-place-dragging * {
   border-radius: 2px;
   background: color-mix(in srgb, currentColor 35%, transparent);
 }
-/* Three solid dots that hop in turn. The original 2.5px dots read heavier
-   than the row menu ellipsis, so the dots are 2px while the rhythm and
-   inherited row color stay as before. */
+/* Three solid dots that hop in turn. Their size matches the MoreHorizontal
+   menu ellipsis at 18px: each dot has a 2.625px outer diameter and a 4.5px
+   centre pitch (2.625px dot + 1.875px gap). */
 .pf-loading-dots {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 1.5px;
+  gap: 1.875px;
   width: 12px;
   height: 10px;
 }
 .pf-loading-dots > span {
-  width: 2px;
-  height: 2px;
+  width: 2.625px;
+  height: 2.625px;
   flex: none;
   border-radius: 50%;
   background: currentColor;
