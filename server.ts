@@ -35,6 +35,7 @@ import {
   relativeRemote,
   resolveRemote,
   rootOfRemote,
+  sameRemotePath,
   sepFor,
   withinRemote as within,
 } from "./remote-path";
@@ -355,6 +356,8 @@ export const rpcContract = defineRpcContract({
       targetProjectId: z.string().min(1),
       destination: z.string().min(1).optional(),
       leaveSymlink: z.boolean().optional(),
+      /** Move the section and its chats but leave its folder on disk. */
+      keepFolder: z.boolean().optional(),
     }),
     output: z.object({ destination: z.string(), complete: z.boolean() }),
   },
@@ -1778,16 +1781,24 @@ export default async function plugin(bb: BbPluginApi) {
    */
   function canonicalPath(hostId: string, p: string): string {
     let result = moves.canonical(hostId, p);
+    const seen = new Set<string>([result]);
     for (let i = 0; i < 100; i++) {
       const m = sectionMoves
         .list()
         .find(
-          (m) => m.complete && m.hostId === hostId && within(result, m.source),
+          (m) =>
+            m.complete &&
+            m.source !== m.destination &&
+            m.hostId === hostId &&
+            within(result, m.source),
         );
       if (!m) return result;
-      result = m.destination + result.slice(m.source.length);
+      const next = m.destination + result.slice(m.source.length);
+      if (next === result || seen.has(next)) return result;
+      seen.add(next);
+      result = next;
     }
-    throw userError("srv_relocation_links");
+    return result;
   }
   /**
    * What the folder uses: its own untouched file ("manual"), the shared
@@ -3076,6 +3087,82 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
   treeListCache = listCache;
+  let rootRepairDone = false;
+  let rootRepairPromise: Promise<void> | null = null;
+  /**
+   * A section whose folder is the project root itself duplicates the synthetic
+   * project root. Collapse it into the project: its chats stay in the project
+   * root, its child sections become top-level sections, and no files change.
+   */
+  function repairRootEqualSections(): Promise<void> {
+    if (rootRepairDone) return Promise.resolve();
+    if (!rootRepairPromise) {
+      rootRepairPromise = (async () => {
+        const projects = await bb.sdk.projects.list();
+        const rootByKey = new Map<string, string>();
+        for (const project of projects)
+          for (const source of project.sources)
+            if (source.type === "local_path")
+              rootByKey.set(
+                `${project.id}\0${source.hostId}`,
+                resolveRemote(source.path),
+              );
+        let repaired = false;
+        for (const f of folders()) {
+          if (f.kind === "group") continue;
+          const root = rootByKey.get(`${f.projectId}\0${f.hostId}`);
+          if (!root || !sameRemotePath(resolveRemote(f.path), root)) continue;
+          if (moves.busy(f.projectId) || sectionMoves.busyProject(f.projectId))
+            continue;
+          const nextSort =
+            Math.max(
+              -1,
+              ...folders()
+                .filter(
+                  (x) =>
+                    x.projectId === f.projectId &&
+                    (x.parentId ?? null) === null &&
+                    x.id !== f.id,
+                )
+                .map((x) => x.sort ?? 0),
+            ) + 1;
+          db.transaction(() => {
+            const children = db
+              .prepare("SELECT id FROM folders WHERE parentId=? ORDER BY sort")
+              .all(f.id) as { id: string }[];
+            let sort = nextSort;
+            for (const child of children)
+              db.prepare("UPDATE folders SET parentId=NULL, sort=? WHERE id=?").run(
+                sort++,
+                child.id,
+              );
+            db.prepare(
+              "UPDATE thread_places SET folderId=NULL WHERE folderId=?",
+            ).run(f.id);
+            db.prepare("DELETE FROM bb_section_imports WHERE folderId=?").run(
+              f.id,
+            );
+            db.prepare("DELETE FROM folder_paths WHERE folderId=?").run(f.id);
+            db.prepare("DELETE FROM folder_rules WHERE folderId=?").run(f.id);
+            db.prepare("DELETE FROM item_styles WHERE key=?").run(`f:${f.id}`);
+            db.prepare("DELETE FROM execution_defaults WHERE key=?").run(
+              `f:${f.id}`,
+            );
+            db.prepare("DELETE FROM folders WHERE id=?").run(f.id);
+          })();
+          repaired = true;
+        }
+        if (repaired) {
+          changed();
+          listCache.markLocalDirty();
+        }
+      })().finally(() => {
+        rootRepairDone = true;
+        rootRepairPromise = null;
+      });
+    }
+    return rootRepairPromise;
+  }
   if (!isVitest) {
     const warmupTimer = setTimeout(() => {
       void listCache.warm();
@@ -3445,7 +3532,10 @@ export default async function plugin(bb: BbPluginApi) {
         throw userError("srv_project_moving");
       return archives.restore(id);
     },
-    list: () => listCache.getList(),
+    list: async () => {
+      await repairRootEqualSections().catch(() => {});
+      return listCache.getList();
+    },
     i18n_bundle: (input) => getI18nBundle(input),
     machines: async () => ({
       machines: (await bb.sdk.hosts.list()).map((h) => ({
@@ -5364,6 +5454,7 @@ export default async function plugin(bb: BbPluginApi) {
               }),
           );
         } else if (args[0] === "list") {
+          await repairRootEqualSections().catch(() => {});
           const hasProjectFlag = argv.includes("--project");
           const rawProject = flag("project");
           const projectId = hasProjectFlag

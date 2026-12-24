@@ -422,16 +422,21 @@ describe("section_transfer", () => {
     },
   );
 
-  it("rejects transferring a section into its own project", async () => {
+  it("treats transferring a section into its own project as an idempotent success", async () => {
     const f = await setup();
     try {
       const section = await f.createSection("p1", "Work", "work");
-      await expectSectionTransferRejected(f, {
+      const result = await f.call("section_transfer", {
         folderId: section.id,
         targetProjectId: "p1",
       });
+      expect(result).toEqual({ destination: path.join(f.root1, "work"), complete: true });
       expect(await f.call("pending_section_moves", null)).toEqual([]);
       expect((await lstat(path.join(f.root1, "work"))).isDirectory()).toBe(true);
+      const row = f.db
+        .prepare("SELECT projectId, path FROM folders WHERE id=?")
+        .get(section.id) as { projectId: string; path: string };
+      expect(row).toEqual({ projectId: "p1", path: path.join(f.root1, "work") });
     } finally {
       await f.close();
     }
@@ -470,7 +475,7 @@ describe("section_transfer", () => {
   });
 
   it.skipIf(process.platform === "win32")(
-    "rejects occupied destinations without changing either folder",
+    "falls back to keeping the folder when the destination is occupied",
     async () => {
       const f = await setup();
       try {
@@ -479,15 +484,25 @@ describe("section_transfer", () => {
         const occupied = path.join(f.root2, "work");
         await mkdir(occupied);
         await writeFile(path.join(occupied, "keep"), "keep");
-        await expectSectionTransferRejected(f, {
+        const result = await f.call("section_transfer", {
           folderId: section.id,
           targetProjectId: "p2",
         });
+        expect(result).toEqual({
+          destination: path.join(f.root1, "work"),
+          complete: true,
+        });
+        expect(f.hostCalls).not.toContain("move");
+        expect(f.hostCalls).not.toContain("link");
         expect(await readFile(path.join(occupied, "keep"), "utf8")).toBe("keep");
         expect(await readFile(path.join(f.root1, "work/AGENTS.md"), "utf8")).toBe(
           "Rules",
         );
         expect((await lstat(path.join(f.root1, "work"))).isDirectory()).toBe(true);
+        const row = f.db
+          .prepare("SELECT projectId, path FROM folders WHERE id=?")
+          .get(section.id) as { projectId: string; path: string };
+        expect(row).toEqual({ projectId: "p2", path: path.join(f.root1, "work") });
         expect(await f.call("pending_section_moves", null)).toEqual([]);
       } finally {
         await f.close();
@@ -495,23 +510,39 @@ describe("section_transfer", () => {
     },
   );
 
-  it("rejects transferring a section with an active chat", async () => {
+  it("keeps the folder in place and transfers the section when a chat is active", async () => {
     const f = await setup({ active: true });
     try {
       const section = await f.createSection("p1", "Work", "work");
-      await expectSectionTransferRejected(f, {
+      const result = await f.call("section_transfer", {
         folderId: section.id,
         targetProjectId: "p2",
       });
+      expect(result).toEqual({
+        destination: path.join(f.root1, "work"),
+        complete: true,
+      });
+      expect(f.hostCalls).not.toContain("move");
+      expect(f.hostCalls).not.toContain("link");
       expect(await f.call("pending_section_moves", null)).toEqual([]);
       expect((await lstat(path.join(f.root1, "work"))).isDirectory()).toBe(true);
+      const row = f.db
+        .prepare("SELECT projectId, path FROM folders WHERE id=?")
+        .get(section.id) as { projectId: string; path: string };
+      expect(row).toEqual({ projectId: "p2", path: path.join(f.root1, "work") });
+      expect(f.threadUpdates).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ threadId: "t1", projectId: "p2" }),
+          expect.objectContaining({ threadId: "t2", projectId: "p2" }),
+        ]),
+      );
     } finally {
       await f.close();
     }
   });
 
   it.skipIf(process.platform === "win32")(
-    "rejects a section with a path on another host or a foreign environment",
+    "rejects a path on another host and keeps the folder when another project uses it",
     async () => {
       const otherHost = await setup();
       try {
@@ -531,9 +562,21 @@ describe("section_transfer", () => {
       const foreign = await setup({ foreignEnv: true });
       try {
         const section = await foreign.createSection("p1", "Work", "work");
-        await expectSectionTransferRejected(foreign, {
+        const result = await foreign.call("section_transfer", {
           folderId: section.id,
           targetProjectId: "p2",
+        });
+        expect(result).toEqual({
+          destination: path.join(foreign.root1, "work"),
+          complete: true,
+        });
+        expect(foreign.hostCalls).not.toContain("move");
+        const row = foreign.db
+          .prepare("SELECT projectId, path FROM folders WHERE id=?")
+          .get(section.id) as { projectId: string; path: string };
+        expect(row).toEqual({
+          projectId: "p2",
+          path: path.join(foreign.root1, "work"),
         });
         expect(await foreign.call("pending_section_moves", null)).toEqual([]);
       } finally {
@@ -703,42 +746,30 @@ describe("section_transfer", () => {
 
         const row = f.db
           .prepare("SELECT * FROM folders WHERE id=?")
-          .get(section.id) as FolderRow;
-        expect(row).toMatchObject({
-          projectId: "p2",
-          path: f.root2,
-          parentId: null,
-        });
+          .get(section.id);
+        expect(row).toBeUndefined();
         const pathRow = f.db
-          .prepare(
-            "SELECT path FROM folder_paths WHERE folderId=? AND hostId=?",
-          )
-          .get(section.id, "h1") as { path: string };
-        expect(pathRow).toEqual({ path: f.root2 });
+          .prepare("SELECT path FROM folder_paths WHERE folderId=? AND hostId=?")
+          .get(section.id, "h1");
+        expect(pathRow).toBeUndefined();
         const places = f.db
           .prepare(
             "SELECT threadId, projectId, folderId FROM thread_places ORDER BY threadId",
           )
-          .all() as { threadId: string; projectId: string; folderId: string }[];
+          .all() as {
+          threadId: string;
+          projectId: string;
+          folderId: string | null;
+        }[];
         expect(places).toEqual([
-          { threadId: "t1", projectId: "p2", folderId: section.id },
+          { threadId: "t1", projectId: "p2", folderId: null },
         ]);
         const imports = f.db
           .prepare(
             "SELECT bbSectionId, projectId, folderId FROM bb_section_imports ORDER BY bbSectionId",
           )
-          .all() as {
-          bbSectionId: string;
-          projectId: string;
-          folderId: string;
-        }[];
-        expect(imports).toEqual([
-          {
-            bbSectionId: "bb-section-root",
-            projectId: "p2",
-            folderId: section.id,
-          },
-        ]);
+          .all();
+        expect(imports).toEqual([]);
         expect(f.threadUpdates).toEqual(
           expect.arrayContaining([
             expect.objectContaining({ threadId: "t1", projectId: "p2" }),
@@ -753,6 +784,9 @@ describe("section_transfer", () => {
           complete: true,
           toProjectId: "p2",
         });
+        // A self-move journal entry must not make canonical path resolution loop.
+        const listed = (await f.call("list", null)) as { folders: FolderRow[] };
+        expect(listed.folders.some((x) => x.id === section.id)).toBe(false);
       } finally {
         await f.close();
       }
@@ -905,7 +939,7 @@ describe("section_transfer", () => {
     },
   );
 
-  it("rejects transferring a section whose destination path already exists in the target project", async () => {
+  it("collapses duplicate root-equal sections instead of rejecting the transfer", async () => {
     const f = await setup();
     try {
       const existing = await createSectionAt(
@@ -922,35 +956,26 @@ describe("section_transfer", () => {
         "source-work",
         f.root2,
       );
+      f.db
+        .prepare("INSERT OR REPLACE INTO thread_places VALUES (?,?,?)")
+        .run("t1", "p1", section.id);
 
-      let error: unknown;
-      try {
-        await f.call("section_transfer", {
-          folderId: section.id,
-          targetProjectId: "p2",
-        });
-      } catch (caught) {
-        error = caught;
-      }
-      expect(error, "section_transfer must reject").toBeTruthy();
-      const message = error instanceof Error ? error.message : String(error);
-      expect(parseUserError(message)?.id).toBe(
-        "sec_transfer_destination_exists",
-      );
+      const result = await f.call("section_transfer", {
+        folderId: section.id,
+        targetProjectId: "p2",
+      });
+      expect(result).toEqual({ destination: f.root2, complete: true });
       expect(f.hostCalls).not.toContain("move");
       expect(f.hostCalls).not.toContain("link");
 
       const rows = f.db
         .prepare("SELECT * FROM folders WHERE id IN (?,?)")
         .all(section.id, existing.id) as FolderRow[];
-      expect(rows.find((x) => x.id === section.id)).toMatchObject({
-        projectId: "p1",
-        path: f.root2,
-      });
-      expect(rows.find((x) => x.id === existing.id)).toMatchObject({
-        projectId: "p2",
-        path: f.root2,
-      });
+      expect(rows).toEqual([]);
+      const place = f.db
+        .prepare("SELECT threadId, projectId, folderId FROM thread_places WHERE threadId=?")
+        .get("t1") as { threadId: string; projectId: string; folderId: string | null };
+      expect(place).toEqual({ threadId: "t1", projectId: "p2", folderId: null });
       expect(await f.call("pending_section_moves", null)).toEqual([]);
     } finally {
       await f.close();
@@ -958,25 +983,21 @@ describe("section_transfer", () => {
   });
 
   it.skipIf(process.platform === "win32")(
-    "rejects a normal transfer with a foreign environment using a plain explanation",
+    "keeps the folder when another project has a chat in it and keeps the error text plain",
     async () => {
       const f = await setup({ foreignEnv: true });
       try {
         const section = await f.createSection("p1", "Work", "work");
-        let error: unknown;
-        try {
-          await f.call("section_transfer", {
-            folderId: section.id,
-            targetProjectId: "p2",
-          });
-        } catch (caught) {
-          error = caught;
-        }
-        expect(error, "section_transfer must reject").toBeTruthy();
-        const message = error instanceof Error ? error.message : String(error);
-        expect(parseUserError(message)?.id).toBe("sec_foreign_env");
-        expect(message).not.toMatch(/working folder/i);
-        expect(message).toMatch(/chat from another project/i);
+        const result = await f.call("section_transfer", {
+          folderId: section.id,
+          targetProjectId: "p2",
+        });
+        expect(result).toEqual({
+          destination: path.join(f.root1, "work"),
+          complete: true,
+        });
+        expect(f.hostCalls).not.toContain("move");
+        expect(f.hostCalls).not.toContain("link");
         expect(errorCatalog.sec_foreign_env.ru).not.toContain("рабочая папка");
         expect(errorCatalog.sec_foreign_env.ru).toContain(
           "чат из другого проекта",
@@ -989,6 +1010,92 @@ describe("section_transfer", () => {
         expect(
           (await lstat(path.join(f.root1, "work"))).isDirectory(),
         ).toBe(true);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "transfers a section into project root without moving files when destination is the target root",
+    async () => {
+      const f = await setup();
+      try {
+        const section = await f.createSection("p1", "Work", "work");
+        await writeFile(path.join(f.root1, "work/AGENTS.md"), "Rules");
+        f.db
+          .prepare("INSERT OR REPLACE INTO thread_places VALUES (?,?,?)")
+          .run("t1", "p1", section.id);
+
+        const result = await f.call("section_transfer", {
+          folderId: section.id,
+          targetProjectId: "p2",
+          destination: f.root2,
+        });
+        expect(result).toEqual({
+          destination: path.join(f.root1, "work"),
+          complete: true,
+        });
+        expect(f.hostCalls).not.toContain("move");
+        expect(f.hostCalls).not.toContain("link");
+        expect(await readFile(path.join(f.root1, "work/AGENTS.md"), "utf8")).toBe(
+          "Rules",
+        );
+        const row = f.db
+          .prepare("SELECT projectId, path, parentId FROM folders WHERE id=?")
+          .get(section.id) as FolderRow;
+        expect(row).toMatchObject({
+          projectId: "p2",
+          path: path.join(f.root1, "work"),
+          parentId: null,
+        });
+        const place = f.db
+          .prepare("SELECT projectId, folderId FROM thread_places WHERE threadId=?")
+          .get("t1") as { projectId: string; folderId: string };
+        expect(place).toEqual({ projectId: "p2", folderId: section.id });
+        expect(f.threadUpdates).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ threadId: "t1", projectId: "p2" }),
+          ]),
+        );
+        const listed = (await f.call("list", null)) as { folders: FolderRow[] };
+        expect(listed.folders.some((x) => x.id === section.id)).toBe(true);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "auto-collapses a root-equal section into the project root on load",
+    async () => {
+      const f = await setup();
+      try {
+        const section = await createSectionAt(
+          f,
+          "p2",
+          "Duplicate root",
+          "dup",
+          f.root2,
+        );
+        f.db
+          .prepare("INSERT OR REPLACE INTO thread_places VALUES (?,?,?)")
+          .run("t1", "p2", section.id);
+        const listed = (await f.call("list", null)) as { folders: FolderRow[] };
+        expect(listed.folders.some((x) => x.id === section.id)).toBe(false);
+        expect(
+          f.db.prepare("SELECT 1 FROM folders WHERE id=?").get(section.id),
+        ).toBeUndefined();
+        expect(
+          f.db
+            .prepare("SELECT 1 FROM folder_paths WHERE folderId=?")
+            .get(section.id),
+        ).toBeUndefined();
+        const place = f.db
+          .prepare("SELECT projectId, folderId FROM thread_places WHERE threadId=?")
+          .get("t1") as { projectId: string; folderId: string | null };
+        expect(place).toEqual({ projectId: "p2", folderId: null });
+        expect(f.hostCalls).not.toContain("move");
       } finally {
         await f.close();
       }

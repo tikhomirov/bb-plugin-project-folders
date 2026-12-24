@@ -35,14 +35,22 @@ export function makeProjectMoves(
     list().some((m) => m.projectId === projectId && !m.complete);
   const canonical = (hostId: string, p: string) => {
     let result = p;
+    const seen = new Set<string>([result]);
     for (let i = 0; i < 100; i++) {
       const m = list().find(
-        (m) => m.complete && m.hostId === hostId && within(result, m.source),
+        (m) =>
+          m.complete &&
+          m.source !== m.destination &&
+          m.hostId === hostId &&
+          within(result, m.source),
       );
       if (!m) return result;
-      result = m.destination + result.slice(m.source.length);
+      const next = m.destination + result.slice(m.source.length);
+      if (next === result || seen.has(next)) return result;
+      seen.add(next);
+      result = next;
     }
-    throw userError("sec_project_links_loop", { path: p });
+    return result;
   };
   const recordCompleted = (input: {
     projectId: string;

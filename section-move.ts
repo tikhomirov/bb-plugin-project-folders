@@ -4,6 +4,7 @@ import {
   isAbsoluteRemote,
   joinRemote,
   resolveRemote,
+  sameRemotePath,
   withinRemote as within,
 } from "./remote-path";
 import { busyThread, type ListedThread } from "./archive";
@@ -417,14 +418,16 @@ export function makeSectionMoves(
   }
   /**
    * Move a section, its subsections and chats into another BB project on the
-   * same device. Files move via the host contract; the catalog rows follow in
-   * one transaction and BB chats are re-assigned to the target project.
+   * same device. When moving files is unsafe (active chats, another project's
+   * environment, an occupied destination) or the caller asks to keep the
+   * folder, only the section and its chats move to the target project.
    */
   async function transfer(input: {
     folderId: string;
     targetProjectId: string;
     destination?: string;
     leaveSymlink?: boolean;
+    keepFolder?: boolean;
   }) {
     if (running) throw userError("sec_move_running");
     running = true;
@@ -436,22 +439,6 @@ export function makeSectionMoves(
       const projects = await bb.sdk.projects.list();
       const target = projects.find((p) => p.id === input.targetProjectId);
       if (!target) throw userError("sec_project_not_found");
-      if (target.id === folder.projectId)
-        throw userError("sec_transfer_same_project", {
-          section: folder.name,
-          project: target.name,
-        });
-      if (
-        deps.busyProjectMoves(folder.projectId) ||
-        deps.busyProjectMoves(target.id)
-      )
-        throw userError("sec_project_moving", { section: folder.name });
-      if (deps.pendingArchives(folder.projectId))
-        throw userError("sec_archives_pending", { section: folder.name });
-      if (deps.pendingArchives(target.id))
-        throw userError("sec_archives_pending_project", {
-          project: target.name,
-        });
       const source = target.sources.find(
         (s) => s.type === "local_path" && s.hostId === folder.hostId,
       );
@@ -460,12 +447,27 @@ export function makeSectionMoves(
           project: target.name,
         });
       const targetRoot = resolveRemote(source.path);
-      const inTargetRoot = within(folder.path, targetRoot);
-      const baseName = basenameRemote(folder.path) || folder.name;
-      let destination: string;
-      if (inTargetRoot) {
-        destination = folder.path;
-      } else if (input.destination !== undefined) {
+      const folderPath = resolveRemote(folder.path);
+      const rootEqual = sameRemotePath(folderPath, targetRoot);
+      const inTargetRoot = within(folderPath, targetRoot);
+      const alreadyInProject = target.id === folder.projectId;
+      if (alreadyInProject && !rootEqual)
+        return { destination: folder.path, complete: true };
+      if (
+        !alreadyInProject &&
+        (deps.busyProjectMoves(folder.projectId) ||
+          deps.busyProjectMoves(target.id))
+      )
+        throw userError("sec_project_moving", { section: folder.name });
+      if (!alreadyInProject && deps.pendingArchives(folder.projectId))
+        throw userError("sec_archives_pending", { section: folder.name });
+      if (deps.pendingArchives(target.id))
+        throw userError("sec_archives_pending_project", {
+          project: target.name,
+        });
+
+      let requestedDestination: string | undefined;
+      if (input.destination !== undefined) {
         if (
           !isAbsoluteRemote(input.destination) ||
           /[\x00-\x1f]/.test(input.destination)
@@ -474,18 +476,8 @@ export function makeSectionMoves(
             section: folder.name,
             path: input.destination,
           });
-        destination = resolveRemote(input.destination);
-      } else {
-        destination = resolveRemote(joinRemote(targetRoot, baseName));
+        requestedDestination = resolveRemote(input.destination);
       }
-      if (
-        !inTargetRoot &&
-        (!within(destination, targetRoot) || destination === targetRoot)
-      )
-        throw userError("sec_transfer_outside_target", {
-          section: folder.name,
-          path: destination,
-        });
 
       const movingIds = new Set<string>([folder.id]);
       for (const f of all)
@@ -494,7 +486,7 @@ export function makeSectionMoves(
           f.projectId === folder.projectId &&
           f.hostId === folder.hostId &&
           f.path !== folder.path &&
-          within(f.path, folder.path)
+          within(resolveRemote(f.path), folderPath)
         )
           movingIds.add(f.id);
       const pathRows = db
@@ -513,16 +505,6 @@ export function makeSectionMoves(
       const leaveSymlink =
         saved?.leaveSymlink ?? (input.leaveSymlink !== false);
       if (
-        saved &&
-        (saved.toProjectId !== target.id ||
-          saved.destination !== destination ||
-          saved.hostId !== folder.hostId)
-      )
-        throw userError("sec_transfer_retry_first", {
-          section: folder.name,
-          destination: saved.destination,
-        });
-      if (
         list().some(
           (x) =>
             !x.complete &&
@@ -534,45 +516,9 @@ export function makeSectionMoves(
         )
       )
         throw userError("sec_transfer_unfinished");
-      if (
-        all.some(
-          (f) =>
-            f.hostId === folder.hostId &&
-            f.kind !== "group" &&
-            !movingIds.has(f.id) &&
-            f.path === destination,
-        )
-      )
-        throw userError("sec_transfer_destination_exists", {
-          path: destination,
-        });
 
       const canonical = (p: string) => deps.canonical(folder.hostId, p);
       const envs = await listAll((p) => bb.sdk.environments.list(p));
-      if (
-        !inTargetRoot &&
-        envs.some(
-          (e) =>
-            e.hostId === folder.hostId &&
-            e.path &&
-            e.projectId !== folder.projectId &&
-            (within(canonical(e.path), folder.path) ||
-              within(canonical(e.path), destination)),
-        )
-      )
-        throw userError("sec_foreign_env", { path: folder.path });
-      const relevantEnvs = new Set(
-        envs
-          .filter(
-            (e) =>
-              e.projectId === folder.projectId &&
-              e.hostId === folder.hostId &&
-              e.path &&
-              (within(canonical(e.path), folder.path) ||
-                within(canonical(e.path), destination)),
-          )
-          .map((e) => e.id),
-      );
       const places = new Map(
         (
           db
@@ -580,7 +526,7 @@ export function makeSectionMoves(
             .all() as { threadId: string; folderId: string | null }[]
         ).map((r) => [r.threadId, r.folderId]),
       );
-      const collectThreads = async () => {
+      const collectThreads = async (envIds: Set<string>) => {
         const out: ListedThread[] = [];
         const seen = new Set<string>();
         for (const archived of [false, true])
@@ -595,55 +541,369 @@ export function makeSectionMoves(
             for (const t of threads) {
               const place = places.get(t.id);
               if (
-                !(t.environmentId && relevantEnvs.has(t.environmentId)) &&
+                !(t.environmentId && envIds.has(t.environmentId)) &&
                 !(place && movingIds.has(place))
               )
                 continue;
               if (seen.has(t.id)) continue;
               seen.add(t.id);
-              if (busyThread(t) && !inTargetRoot)
-                throw userError("sec_running_chats", {
-                  section: folder.name,
-                  chat: t.title || t.id,
-                });
               out.push(t);
             }
             if (threads.length < 200) break;
           }
         return out;
       };
-      await collectThreads();
 
-      let moved = false;
+      let keepFolder =
+        input.keepFolder === true ||
+        alreadyInProject ||
+        rootEqual ||
+        inTargetRoot ||
+        (requestedDestination !== undefined &&
+          sameRemotePath(requestedDestination, targetRoot));
+      let destination = keepFolder
+        ? folder.path
+        : (requestedDestination ??
+          resolveRemote(joinRemote(targetRoot, basenameRemote(folder.path) || folder.name)));
+      let threads: ListedThread[] = [];
+      let relevantEnvs = new Set<string>();
       let srcExistsForMove = false;
-      if (!inTargetRoot) {
-        const existence = (
-          await bb.sdk.hosts.pathsExist({
-            hostId: folder.hostId,
-            paths: [folder.path, destination],
-          })
-        ).existence;
-        const srcExists = Boolean(existence[folder.path]);
-        const dstExists = Boolean(existence[destination]);
-        if (!srcExists && !dstExists)
-          throw userError("sec_neither_path_found", {
+      let moved = false;
+
+      if (!keepFolder) {
+        if (!within(destination, targetRoot) || sameRemotePath(destination, targetRoot))
+          throw userError("sec_transfer_outside_target", {
             section: folder.name,
-            path: folder.path,
-            destination,
-          });
-        if (!srcExists && !saved)
-          throw userError("sec_transfer_destination_exists", {
             path: destination,
           });
-        if (srcExists) {
-          const probe = await host.call(
-            "inspect",
-            { source: folder.path, destination },
-            { hostId: folder.hostId },
-          );
-          moved = probe.moved;
+        if (
+          saved &&
+          (saved.toProjectId !== target.id ||
+            saved.destination !== destination ||
+            saved.hostId !== folder.hostId)
+        )
+          throw userError("sec_transfer_retry_first", {
+            section: folder.name,
+            destination: saved.destination,
+          });
+        relevantEnvs = new Set(
+          envs
+            .filter(
+              (e) =>
+                e.projectId === folder.projectId &&
+                e.hostId === folder.hostId &&
+                e.path &&
+                (within(canonical(e.path), folderPath) ||
+                  within(canonical(e.path), destination)),
+            )
+            .map((e) => e.id),
+        );
+        if (
+          all.some(
+            (f) =>
+              f.hostId === folder.hostId &&
+              f.kind !== "group" &&
+              !movingIds.has(f.id) &&
+              sameRemotePath(resolveRemote(f.path), destination),
+          )
+        )
+          keepFolder = true;
+        if (
+          !keepFolder &&
+          envs.some(
+            (e) =>
+              e.hostId === folder.hostId &&
+              e.path &&
+              e.projectId !== folder.projectId &&
+              (within(canonical(e.path), folderPath) ||
+                within(canonical(e.path), destination)),
+          )
+        )
+          keepFolder = true;
+        threads = await collectThreads(relevantEnvs);
+        if (!keepFolder && threads.some((t) => busyThread(t)))
+          keepFolder = true;
+        if (!keepFolder) {
+          const existence = (
+            await bb.sdk.hosts.pathsExist({
+              hostId: folder.hostId,
+              paths: [folder.path, destination],
+            })
+          ).existence;
+          const srcExists = Boolean(existence[folder.path]);
+          const dstExists = Boolean(existence[destination]);
+          if (!srcExists && !dstExists) {
+            keepFolder = true;
+          } else if (dstExists && !saved) {
+            keepFolder = true;
+          } else if (!srcExists && !saved) {
+            keepFolder = true;
+          } else if (srcExists) {
+            const probe = await host.call(
+              "inspect",
+              { source: folder.path, destination },
+              { hostId: folder.hostId },
+            );
+            if (srcExists && dstExists && !probe.moved) keepFolder = true;
+            else {
+              moved = probe.moved;
+              srcExistsForMove = srcExists;
+            }
+          }
         }
-        srcExistsForMove = srcExists;
+      }
+
+      if (keepFolder) {
+        if (saved) {
+          if (
+            saved.toProjectId !== target.id ||
+            saved.hostId !== folder.hostId
+          )
+            throw userError("sec_transfer_retry_first", {
+              section: folder.name,
+              destination: saved.destination,
+            });
+          m = saved;
+        } else {
+          m = {
+            folderId: folder.id,
+            projectId: folder.projectId,
+            hostId: folder.hostId,
+            source: folder.path,
+            destination: folder.path,
+            complete: false,
+            error: null,
+            toProjectId: target.id,
+            leaveSymlink,
+          };
+        }
+        const effectiveDestination = folder.path;
+        m.source = folder.path;
+        m.destination = effectiveDestination;
+        m.toProjectId = target.id;
+        m.error = null;
+        put(m);
+        deps.changed();
+        await deps.pendingExports();
+        if (relevantEnvs.size === 0) {
+          const keepEnvs = new Set(
+            envs
+              .filter(
+                (e) =>
+                  e.projectId === folder.projectId &&
+                  e.hostId === folder.hostId &&
+                  e.path &&
+                  within(canonical(e.path), folderPath),
+              )
+              .map((e) => e.id),
+          );
+          threads = await collectThreads(keepEnvs);
+        }
+        if (!alreadyInProject)
+          for (const t of threads)
+            if (t.projectId !== target.id)
+              await bb.sdk.threads.update({
+                threadId: t.id,
+                projectId: target.id,
+              } as Parameters<typeof bb.sdk.threads.update>[0] & {
+                projectId: string;
+              });
+
+        const targetSort =
+          Math.max(
+            -1,
+            ...all
+              .filter(
+                (f) =>
+                  f.projectId === target.id &&
+                  (f.parentId ?? null) === null &&
+                  !movingIds.has(f.id),
+              )
+              .map((f) => f.sort ?? 0),
+          ) + 1;
+        const duplicateRoots = all.filter(
+          (f) =>
+            f.projectId === target.id &&
+            f.kind !== "group" &&
+            f.hostId === folder.hostId &&
+            !movingIds.has(f.id) &&
+            sameRemotePath(resolveRemote(f.path), targetRoot),
+        );
+        db.transaction(() => {
+          const removed = new Map<string, string | null>();
+          if (rootEqual) removed.set(folder.id, null);
+          for (const dup of duplicateRoots) removed.set(dup.id, null);
+          const movingFolders = all
+            .filter((f) => movingIds.has(f.id))
+            .sort((a, b) => a.path.length - b.path.length);
+          const kept = new Set<string>();
+          for (const f of movingFolders) {
+            if (removed.has(f.id)) continue;
+            const p = resolveRemote(f.path);
+            if (sameRemotePath(p, targetRoot)) {
+              removed.set(f.id, null);
+              continue;
+            }
+            const existing = all.find(
+              (g) =>
+                g.projectId === target.id &&
+                g.kind === "folder" &&
+                g.hostId === folder.hostId &&
+                !movingIds.has(g.id) &&
+                sameRemotePath(resolveRemote(g.path), p),
+            );
+            if (existing) removed.set(f.id, existing.id);
+            else kept.add(f.id);
+          }
+          const removedAll = new Set<string>(removed.keys());
+          const resolveReplacement = (id: string | null): string | null => {
+            let cur = id;
+            const seen = new Set<string>();
+            while (cur && removed.has(cur) && !seen.has(cur)) {
+              seen.add(cur);
+              cur = removed.get(cur) ?? null;
+            }
+            return cur;
+          };
+          let nextSort = targetSort;
+          for (const f of movingFolders) {
+            if (!kept.has(f.id)) continue;
+            const isRoot = f.id === folder.id;
+            const oldParent = f.parentId ?? null;
+            let parentId = oldParent;
+            if (parentId && (removed.has(parentId) || movingIds.has(parentId))) {
+              parentId = removed.has(parentId)
+                ? resolveReplacement(removed.get(parentId) ?? null)
+                : parentId;
+            }
+            if (isRoot) parentId = null;
+            const newSort =
+              isRoot || parentId !== oldParent
+                ? nextSort++
+                : (f.sort ?? 0);
+            db.prepare(
+              "UPDATE folders SET projectId=?, path=?, parentId=?, sort=? WHERE id=?",
+            ).run(target.id, f.path, parentId, newSort, f.id);
+          }
+          // Children of a removed root-equal/duplicate section become top-level.
+          for (const g of all) {
+            if (
+              removedAll.has(g.id) ||
+              kept.has(g.id) ||
+              movingIds.has(g.id)
+            )
+              continue;
+            const oldParent = g.parentId ?? null;
+            if (!oldParent || !removedAll.has(oldParent)) continue;
+            const parentId = resolveReplacement(removed.get(oldParent) ?? null);
+            db.prepare("UPDATE folders SET parentId=?, sort=? WHERE id=?").run(
+              parentId,
+              parentId === null ? nextSort++ : (g.sort ?? 0),
+              g.id,
+            );
+          }
+          const redirect = (folderId: string): string | null =>
+            removedAll.has(folderId)
+              ? resolveReplacement(removed.get(folderId) ?? null)
+              : folderId;
+          const rows = db
+            .prepare(
+              "SELECT threadId, projectId, folderId FROM thread_places",
+            )
+            .all() as {
+            threadId: string;
+            projectId: string;
+            folderId: string | null;
+          }[];
+          const movedThreadIds = new Set(threads.map((t) => t.id));
+          for (const row of rows) {
+            let projectId = row.projectId;
+            let folderId = row.folderId;
+            let touched = false;
+            if (folderId && (movingIds.has(folderId) || removedAll.has(folderId))) {
+              folderId = redirect(folderId);
+              projectId = target.id;
+              touched = true;
+            }
+            if (movedThreadIds.has(row.threadId)) {
+              projectId = target.id;
+              touched = true;
+            }
+            if (touched)
+              db.prepare(
+                "UPDATE thread_places SET projectId=?, folderId=? WHERE threadId=?",
+              ).run(projectId, folderId, row.threadId);
+          }
+          const imports = db
+            .prepare(
+              "SELECT bbSectionId, projectId, folderId FROM bb_section_imports",
+            )
+            .all() as {
+            bbSectionId: string;
+            projectId: string;
+            folderId: string;
+          }[];
+          for (const row of imports) {
+            if (movingIds.has(row.folderId)) {
+              const mapped = redirect(row.folderId);
+              db.prepare(
+                "DELETE FROM bb_section_imports WHERE bbSectionId=? AND projectId=?",
+              ).run(row.bbSectionId, row.projectId);
+              if (mapped) {
+                db.prepare(
+                  "DELETE FROM bb_section_imports WHERE bbSectionId=? AND projectId=?",
+                ).run(row.bbSectionId, target.id);
+                db.prepare(
+                  "INSERT OR REPLACE INTO bb_section_imports VALUES (?,?,?)",
+                ).run(row.bbSectionId, target.id, mapped);
+              }
+            } else if (removedAll.has(row.folderId)) {
+              db.prepare(
+                "DELETE FROM bb_section_imports WHERE bbSectionId=? AND projectId=?",
+              ).run(row.bbSectionId, row.projectId);
+            }
+          }
+          for (const id of removedAll) {
+            db.prepare("DELETE FROM folder_paths WHERE folderId=?").run(id);
+            db.prepare("DELETE FROM folder_rules WHERE folderId=?").run(id);
+            db.prepare("DELETE FROM item_styles WHERE key=?").run(`f:${id}`);
+            db.prepare("DELETE FROM execution_defaults WHERE key=?").run(
+              `f:${id}`,
+            );
+            db.prepare("DELETE FROM folders WHERE id=?").run(id);
+          }
+          m!.complete = true;
+          m!.error = null;
+          m!.toProjectId = target.id;
+          put(m!);
+        })();
+        deps.changed();
+        return { destination: effectiveDestination, complete: true };
+      }
+
+      // Physical file move into the target project root.
+      if (relevantEnvs.size === 0) {
+        relevantEnvs = new Set(
+          envs
+            .filter(
+              (e) =>
+                e.projectId === folder.projectId &&
+                e.hostId === folder.hostId &&
+                e.path &&
+                (within(canonical(e.path), folderPath) ||
+                  within(canonical(e.path), destination)),
+            )
+            .map((e) => e.id),
+        );
+      }
+      if (threads.length === 0)
+        threads = await collectThreads(relevantEnvs);
+      if (threads.some((t) => busyThread(t))) {
+        const busy = threads.find((t) => busyThread(t))!;
+        throw userError("sec_running_chats", {
+          section: folder.name,
+          chat: busy.title || busy.id,
+        });
       }
       m = saved ?? {
         folderId: folder.id,
@@ -662,34 +922,54 @@ export function makeSectionMoves(
       put(m);
       deps.changed();
       await deps.pendingExports();
-      const threads = await collectThreads();
-      if (!inTargetRoot) {
-        for (const t of threads)
-          await bb.sdk.threads.stop({ threadId: t.id });
-        if (srcExistsForMove && !moved)
-          await host.call(
-            "move",
-            {
-              source: folder.path,
-              destination,
-              ...(leaveSymlink ? {} : { leaveSymlink: false }),
-            },
-            { hostId: folder.hostId },
-          );
-        else if (!srcExistsForMove && leaveSymlink)
-          await host.call(
-            "link",
-            { source: folder.path, destination },
-            { hostId: folder.hostId },
-          );
-      }
-      for (const t of threads)
-        await bb.sdk.threads.update({
-          threadId: t.id,
-          projectId: target.id,
-        } as Parameters<typeof bb.sdk.threads.update>[0] & {
-          projectId: string;
-        });
+      const latestEnvs = await listAll((p) => bb.sdk.environments.list(p));
+      const latestRelevant = new Set(
+        latestEnvs
+          .filter(
+            (e) =>
+              relevantEnvs.has(e.id) ||
+              (e.projectId === folder.projectId &&
+                e.hostId === folder.hostId &&
+                e.path &&
+                (within(canonical(e.path), folderPath) ||
+                  within(canonical(e.path), destination))),
+          )
+          .map((e) => e.id),
+      );
+      const freshThreads = await collectThreads(latestRelevant);
+      for (const t of freshThreads)
+        if (busyThread(t))
+          throw userError("sec_running_chats", {
+            section: folder.name,
+            chat: t.title || t.id,
+          });
+      for (const t of freshThreads)
+        await bb.sdk.threads.stop({ threadId: t.id });
+      if (srcExistsForMove && !moved)
+        await host.call(
+          "move",
+          {
+            source: folder.path,
+            destination,
+            ...(leaveSymlink ? {} : { leaveSymlink: false }),
+          },
+          { hostId: folder.hostId },
+        );
+      else if (!srcExistsForMove && leaveSymlink)
+        await host.call(
+          "link",
+          { source: folder.path, destination },
+          { hostId: folder.hostId },
+        );
+      const allThreads = freshThreads.length ? freshThreads : threads;
+      for (const t of allThreads)
+        if (t.projectId !== target.id)
+          await bb.sdk.threads.update({
+            threadId: t.id,
+            projectId: target.id,
+          } as Parameters<typeof bb.sdk.threads.update>[0] & {
+            projectId: string;
+          });
       const remap = (p: string) =>
         within(p, folder.path) ? destination + p.slice(folder.path.length) : p;
       const targetSort =
@@ -727,7 +1007,7 @@ export function makeSectionMoves(
           db.prepare(
             "UPDATE thread_places SET projectId=? WHERE folderId=?",
           ).run(target.id, id);
-        for (const t of threads)
+        for (const t of allThreads)
           db.prepare(
             "UPDATE thread_places SET projectId=? WHERE threadId=?",
           ).run(target.id, t.id);
