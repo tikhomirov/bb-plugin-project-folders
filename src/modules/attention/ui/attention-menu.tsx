@@ -79,7 +79,7 @@ export function AttentionMenu({
 }) {
   const lang = useLanguage();
   const storageKey = attentionStorageKey(getPluginStoragePrefix());
-  const { count, tone } = useMemo(() => summarizeAttention(threads), [threads]);
+  const { tone } = useMemo(() => summarizeAttention(threads), [threads]);
 
   const projectNames = useMemo(() => {
     const map = new Map<string, string>();
@@ -129,8 +129,8 @@ export function AttentionMenu({
   );
 
   const label =
-    count > 0
-      ? `${t("Требуют внимания")} (${count})`
+    items.length > 0
+      ? `${t("Требуют внимания")} (${items.length})`
       : t("Требуют внимания");
 
   return (
@@ -143,9 +143,9 @@ export function AttentionMenu({
           aria-label={label}
         >
           <Icon name="BellDot" />
-          {count > 0 ? (
+          {items.length > 0 ? (
             <span className="pf-attention-badge" data-tone={tone}>
-              {count > 9 ? "9+" : count}
+              {items.length > 9 ? "9+" : items.length}
             </span>
           ) : null}
         </button>

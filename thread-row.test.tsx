@@ -622,3 +622,15 @@ it("tints flagged rows with a warning wash, including active and selected rows",
     /\.pf-flag-mark\s*\{[^}]*color:\s*var\(--warning-text,\s*var\(--warning/,
   );
 });
+
+it("isolates row metadata so plugin badges cannot paint over the sticky toolbar", () => {
+  const css = readFileSync("style.css", "utf8");
+  // BB's ThreadRowMetadata wrapper is relative z-[31]; the row must contain
+  // that stacking context so the badge scrolls underneath .pf-toolbar.
+  const meta = /\.pf-thread-meta\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  expect(meta).toMatch(/isolation:\s*isolate/);
+  expect(meta).toMatch(/overflow:\s*hidden/);
+  const toolbar = /\.pf-toolbar\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  expect(toolbar).toMatch(/position:\s*sticky/);
+  expect(toolbar).toMatch(/z-index:\s*5\b/);
+});

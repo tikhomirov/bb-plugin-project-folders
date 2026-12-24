@@ -223,6 +223,9 @@
   gap: 4px;
 }
 .pf-thread-meta {
+  /* BB's ThreadRowMetadata uses relative z-[31]; isolate it so plugin badges
+     stay inside the scrolling row instead of painting over the sticky toolbar. */
+  isolation: isolate;
   display: flex;
   align-items: center;
   gap: 6px;
