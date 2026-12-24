@@ -81,7 +81,7 @@ Contract schemas: `server.ts:287-376`; project-copy checks and operations: `serv
 | Method | Path | Caller | Purpose | Auth |
 |---|---|---|---|---|
 | BB RPC | `project_move`, `pending_moves` | Project card/move dialog | Relocate project root and list pending relocations | BB plugin RPC |
-| BB RPC | `section_move`, `pending_section_moves` | Section path dialog | Move/re-link section and list pending operations | BB plugin RPC |
+| BB RPC | `section_move`, `section_transfer`, `pending_section_moves` | Section path / transfer dialogs | Move/re-link a section, transfer it to another project, and list pending operations | BB plugin RPC |
 | BB RPC | `thread_move` | Thread row/menu or drag/drop | Move chat workspace and dedicated storage | BB plugin RPC |
 | BB RPC | `thread_place`, `thread_place_clear` | Thread menu or tree filing UI | Change tree filing without changing workspace | BB plugin RPC |
 | BB RPC | `archive_list`, `archive_matches`, `archive`, `restore`, `forget` | Archive page and section menu | Find, archive and restore section subtrees | BB plugin RPC |

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Move a section, its subsections, files and chats into another BB project on the same device: **Move to project…** in the section menu opens a dialog for the target project, destination path and symlink choice. Files move through the host contract, catalog rows and chats switch to the target project, and the `section_moves` journal supports retrying an interrupted transfer.
 - The sidebar toolbar (search, view buttons, and status chips) is now sticky: it stays at the top of the pane while the chat tree scrolls beneath it.
 - New sidebar button next to Collapse all shows the open chat in the tree: it unfolds the folded projects, sections, and branches hiding the chat, scrolls to its row, and flashes the highlight — the «Select Opened File» behaviour from IDEs.
 - Replaced the «recently opened» clock with an attention menu: a bell button with a live badge opens a compact list of the last chats that demanded attention. Unread rows keep their status colour, read ones stay in the list but turn grey, and clicking an item navigates without closing the list.

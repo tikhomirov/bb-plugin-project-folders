@@ -54,6 +54,7 @@ import {
   PendingMoves,
   PendingSectionMoves,
   SectionMoveDialog,
+  SectionTransferDialog,
 } from "../../../../move-dialog";
 import {
   SettingsNav,
@@ -264,6 +265,9 @@ export function Panel({ subPath }: PluginNavPanelProps) {
   const [movingProject, setMovingProject] = useState<Folder | null>(null);
   const [movingSection, setMovingSection] = useState<Folder | null>(null);
   const [movingSectionHost, setMovingSectionHost] = useState<string | null>(
+    null,
+  );
+  const [transferringSection, setTransferringSection] = useState<Folder | null>(
     null,
   );
   const [copyRoot, setCopyRoot] = useState<Folder | null>(null);
@@ -590,6 +594,27 @@ export function Panel({ subPath }: PluginNavPanelProps) {
     data.machines.find((m) => m.id === hostId)?.name ?? hostId;
   const projectCopies = (projectId: string) =>
     data.roots.filter((r) => r.projectId === projectId);
+  const transferTargets = (folder: Folder | null) => {
+    if (!folder) return [];
+    const seen = new Set<string>();
+    return data.roots.flatMap((r) => {
+      if (
+        r.hostId !== folder.hostId ||
+        r.projectId === folder.projectId ||
+        seen.has(r.projectId)
+      )
+        return [];
+      seen.add(r.projectId);
+      return [
+        {
+          projectId: r.projectId,
+          name: r.name,
+          hostId: r.hostId,
+          rootPath: r.path,
+        },
+      ];
+    });
+  };
   /** One project entry in the tree; per-device copies live in the copies dialog. */
   const visibleRoots = data.roots.filter(
     (r, i) => data.roots.findIndex((x) => x.projectId === r.projectId) === i,
@@ -974,6 +999,12 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                 <DropdownMenuItem onSelect={() => setMovingSection(f)}>
                   <Icon name="FolderExport" />
                   {t("Изменить путь")}
+                </DropdownMenuItem>
+              )}
+              {!root && !group && (
+                <DropdownMenuItem onSelect={() => setTransferringSection(f)}>
+                  <Icon name="MoveTo" />
+                  {t("Переместить в проект…")}
                 </DropdownMenuItem>
               )}
               {root && (
@@ -1606,6 +1637,14 @@ export function Panel({ subPath }: PluginNavPanelProps) {
                     >
                       <Icon name="FolderExport" />
                       {t("Изменить путь")}
+                    </DropdownMenuItem>
+                  )}
+                  {!selRoot && !isGroupFolder(sel) && (
+                    <DropdownMenuItem
+                      onSelect={() => setTransferringSection(sel)}
+                    >
+                      <Icon name="MoveTo" />
+                      {t("Переместить в проект…")}
                     </DropdownMenuItem>
                   )}
                   {selRoot && (
@@ -2432,6 +2471,12 @@ export function Panel({ subPath }: PluginNavPanelProps) {
           setMovingSection(null);
           setMovingSectionHost(null);
         }}
+        onMoved={refresh}
+      />
+      <SectionTransferDialog
+        folder={transferringSection}
+        projects={transferTargets(transferringSection)}
+        onClose={() => setTransferringSection(null)}
         onMoved={refresh}
       />
       <ProjectDialog

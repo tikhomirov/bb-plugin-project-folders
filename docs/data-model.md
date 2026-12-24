@@ -330,14 +330,14 @@ State-like lifecycle: journal absent → persisted incomplete move → complete 
 
 ### `section_moves`
 
-Purpose: Retry journal for section folder moves and relinks.
+Purpose: Retry journal for section folder moves, relinks and cross-project transfers.
 
 | Field | Meaning | Key / allowed values |
 |---|---|---|
 | `folderId` | Section being moved | Primary key / logical `folders.id` |
-| `data` | JSON move record | Source/destination, completion and error details |
+| `data` | JSON move record | Source/destination, completion and error details; cross-project transfers also store `toProjectId` |
 
-State-like lifecycle: a metadata-only shared-path update writes a completed journal with the path binding; a filesystem move writes an incomplete journal before draining exports, then marks it complete after descendant paths, exports and archive manifests are rebased. A failure after journal creation stores an error for retry. If a retry finds the section path already equals its saved destination, it marks that journal complete and clears its error (`section-move.ts:238-252`, `section-move.ts:279-284`, `section-move.ts:305-364`, `section-move.ts:91-100`). Writers/readers: `makeSectionMoves` reads rows for its journal list and writes move updates; project cleanup reads rows to identify and delete journals owned by the removed project (`section-move.ts:24-50`, `server.ts:2094-2101`).
+State-like lifecycle: a metadata-only shared-path update writes a completed journal with the path binding; a filesystem move writes an incomplete journal before draining exports, then marks it complete after descendant paths, exports and archive manifests are rebased. A failure after journal creation stores an error for retry. If a retry finds the section path already equals its saved destination, it marks that journal complete and clears its error. A cross-project transfer stores `toProjectId`, moves the folder, updates both projects' folder rows, places and section imports, and resumes only to the saved target project and destination (`section-move.ts`, `server.ts`). Writers/readers: `makeSectionMoves` reads rows for its journal list and writes move updates; project cleanup reads rows to identify and delete journals owned by the removed project (`section-move.ts:24-50`, `server.ts:2094-2101`).
 
 ### `thread_moves`
 

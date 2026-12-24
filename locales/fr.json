@@ -724,5 +724,11 @@
   "Флажок: вернуться к этому": "Marqué pour y revenir",
   "Поставить флажок": "Marquer",
   "Снять флажок": "Retirer la marque",
-  "Работает агент": "Agent en cours"
+  "Работает агент": "Agent en cours",
+  "Переместить в проект…": "Déplacer vers un projet…",
+  "Целевой проект": "Projet cible",
+  "Перенести раздел в другой проект": "Déplacer la section vers un autre projet",
+  "Выберите проект": "Choisissez un projet",
+  "Нет других проектов на этом устройстве": "Aucun autre projet sur cet appareil",
+  "Папка раздела вместе с подразделами, файлами и чатами переедет в выбранный проект.": "Le dossier de la section, avec ses sous-sections, fichiers et chats, sera déplacé dans le projet choisi."
 }

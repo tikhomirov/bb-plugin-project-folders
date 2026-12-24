@@ -502,10 +502,188 @@ export function SectionMoveDialog({
     </Dialog>
   );
 }
+export type SectionTransferProject = {
+  projectId: string;
+  name: string;
+  hostId: string;
+  rootPath: string;
+};
+
+function basePathName(path: string): string {
+  return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
+}
+
+function joinProjectPath(root: string, name: string): string {
+  const separator = root.includes("\\") ? "\\" : "/";
+  return root.replace(/[\\/]+$/, "") + separator + name;
+}
+
+/** Move a section, its subsections, files and chats into another BB project. */
+export function SectionTransferDialog({
+  folder,
+  projects,
+  onClose,
+  onMoved,
+}: {
+  folder: Folder | null;
+  projects: readonly SectionTransferProject[];
+  onClose: () => void;
+  onMoved: () => void;
+}) {
+  const rpc = useRpc<typeof rpcContract>();
+  const [targetProjectId, setTargetProjectId] = useState("");
+  const [destination, setDestination] = useState("");
+  const [leaveSymlink, setLeaveSymlink] = useState(true);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setTargetProjectId("");
+    setDestination("");
+    setLeaveSymlink(true);
+    setError("");
+    setBusy(false);
+  }, [folder]);
+  const target =
+    projects.find((p) => p.projectId === targetProjectId) ?? null;
+  async function transfer() {
+    if (!folder || !target || !destination) return;
+    setBusy(true);
+    setError("");
+    try {
+      await rpc.call("section_transfer", {
+        folderId: folder.id,
+        targetProjectId: target.projectId,
+        destination,
+        leaveSymlink,
+      });
+      onMoved();
+      onClose();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      open={!!folder}
+      onOpenChange={(v) => {
+        if (!v && !busy) onClose();
+      }}
+    >
+      <DialogContent className="pf-dialog" dir={direction()}>
+        <DialogHeader>
+          <DialogTitle>{t("Перенести раздел в другой проект")}</DialogTitle>
+          <DialogDescription>{folder?.name}</DialogDescription>
+        </DialogHeader>
+        {error && (
+          <p role="alert" className="text-destructive text-sm">
+            {error}
+          </p>
+        )}
+        <p className="pf-folder-path">{folder?.path}</p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void transfer();
+          }}
+        >
+          <label className="pf-field">
+            {t("Целевой проект")}
+            <select
+              className="mt-2 w-full rounded border bg-background px-2 py-1"
+              aria-label={t("Целевой проект")}
+              value={targetProjectId}
+              disabled={busy}
+              onChange={(e) => {
+                const value = e.target.value;
+                setTargetProjectId(value);
+                const next = projects.find((p) => p.projectId === value);
+                if (next && folder)
+                  setDestination(
+                    joinProjectPath(
+                      next.rootPath,
+                      basePathName(folder.path) || folder.name,
+                    ),
+                  );
+              }}
+            >
+              <option value="">{t("Выберите проект")}</option>
+              {projects.map((p) => (
+                <option key={p.projectId} value={p.projectId}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {projects.length === 0 && (
+            <p className="text-sm text-muted-foreground mb-3">
+              {t("Нет других проектов на этом устройстве")}
+            </p>
+          )}
+          <p className="text-sm text-muted-foreground mb-3">
+            {t(
+              "Папка раздела вместе с подразделами, файлами и чатами переедет в выбранный проект.",
+            )}
+          </p>
+          <label className="pf-field">
+            {t("Новый путь раздела")}
+            <Input
+              value={destination}
+              onChange={(e) => setDestination(e.target.value)}
+              required
+              disabled={busy}
+            />
+          </label>
+          <label className="flex items-start gap-2 text-sm cursor-pointer mb-3">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={leaveSymlink}
+              disabled={busy}
+              onChange={(e) => setLeaveSymlink(e.target.checked)}
+            />
+            <span>
+              {t("Оставить ссылку на старом пути для существующих чатов")}
+            </span>
+          </label>
+          <p className="text-sm text-muted-foreground mb-3">
+            {leaveSymlink
+              ? t(
+                  "Папка раздела переедет целиком, со скрытыми файлами и историей чатов. Старый путь останется ссылкой. Работающие чаты нужно завершить.",
+                )
+              : t(
+                  "Папка раздела переедет без ярлыка на старом пути. Новые чаты заработают сразу; старые чаты останутся читаемыми, но продолжить их в BB без ссылки нельзя.",
+                )}
+          </p>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={onClose}
+            >
+              {t("Отмена")}
+            </Button>
+            <Button disabled={busy || !target || !destination}>
+              {busy ? t("Выполняю…") : t("Перенести")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
 export function PendingSectionMoves() {
   const rpc = useRpc<typeof rpcContract>();
   const [items, setItems] = useState<
-    { folderId: string; destination: string; error: string | null }[]
+    {
+      folderId: string;
+      destination: string;
+      error: string | null;
+      toProjectId?: string;
+      leaveSymlink?: boolean;
+    }[]
   >([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -531,7 +709,20 @@ export function PendingSectionMoves() {
               setBusy(true);
               setError("");
               try {
-                await rpc.call("section_move", m);
+                if (m.toProjectId)
+                  await rpc.call("section_transfer", {
+                    folderId: m.folderId,
+                    targetProjectId: m.toProjectId,
+                    destination: m.destination,
+                    ...(m.leaveSymlink === false
+                      ? { leaveSymlink: false }
+                      : {}),
+                  });
+                else
+                  await rpc.call("section_move", {
+                    folderId: m.folderId,
+                    destination: m.destination,
+                  });
                 refresh();
               } catch (e) {
                 setError(errorText(e));

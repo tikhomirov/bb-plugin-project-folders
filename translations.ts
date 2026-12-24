@@ -903,5 +903,12 @@ export const english = {
   "Флажок: вернуться к этому": "Flagged to come back to",
   "Поставить флажок": "Flag",
   "Снять флажок": "Unflag",
-  "Работает агент": "Working agent"
+  "Работает агент": "Working agent",
+  "Переместить в проект…": "Move to project…",
+  "Целевой проект": "Target project",
+  "Перенести раздел в другой проект": "Move section to another project",
+  "Выберите проект": "Choose project",
+  "Нет других проектов на этом устройстве": "No other projects on this device",
+  "Папка раздела вместе с подразделами, файлами и чатами переедет в выбранный проект.":
+    "The section folder with its subsections, files and chats will move into the chosen project."
 } as const;

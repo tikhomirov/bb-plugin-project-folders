@@ -349,6 +349,15 @@ export const rpcContract = defineRpcContract({
     }),
     output: z.object({ destination: z.string(), complete: z.boolean() }),
   },
+  section_transfer: {
+    input: z.object({
+      folderId: z.string().min(1),
+      targetProjectId: z.string().min(1),
+      destination: z.string().min(1).optional(),
+      leaveSymlink: z.boolean().optional(),
+    }),
+    output: z.object({ destination: z.string(), complete: z.boolean() }),
+  },
   pending_section_moves: {
     input: z.null(),
     output: z.array(
@@ -356,6 +365,9 @@ export const rpcContract = defineRpcContract({
         folderId: z.string(),
         destination: z.string(),
         error: z.string().nullable(),
+        /** Present when the pending operation moves the section to another project. */
+        toProjectId: z.string().optional(),
+        leaveSymlink: z.boolean().optional(),
       }),
     ),
   },
@@ -2742,8 +2754,11 @@ export default async function plugin(bb: BbPluginApi) {
     for (const row of db
       .prepare("SELECT folderId,data FROM section_moves")
       .all() as { folderId: string; data: string }[]) {
-      const data = JSON.parse(row.data) as { projectId?: string };
-      if (data.projectId === projectId)
+      const data = JSON.parse(row.data) as {
+        projectId?: string;
+        toProjectId?: string;
+      };
+      if (data.projectId === projectId || data.toProjectId === projectId)
         db.prepare("DELETE FROM section_moves WHERE folderId=?").run(
           row.folderId,
         );
@@ -3322,6 +3337,13 @@ export default async function plugin(bb: BbPluginApi) {
       if (before) forgetGithub(before.hostId, before.path);
       return sectionMoves.move(input);
     },
+    section_transfer: async (input) => {
+      if (threadMoves.any())
+        throw userError("srv_finish_chat_moves");
+      const before = folders().find((f) => f.id === input.folderId);
+      if (before) forgetGithub(before.hostId, before.path);
+      return sectionMoves.transfer(input);
+    },
     pending_section_moves: async () =>
       sectionMoves
         .list()
@@ -3330,6 +3352,8 @@ export default async function plugin(bb: BbPluginApi) {
           folderId: m.folderId,
           destination: m.destination,
           error: m.error,
+          ...(m.toProjectId ? { toProjectId: m.toProjectId } : {}),
+          ...(m.leaveSymlink === false ? { leaveSymlink: false } : {}),
         })),
     archive_list: async () => ({ archives: archives.list() }),
     archive_matches: async (input) => {
