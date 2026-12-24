@@ -437,6 +437,18 @@ export function Panel({ subPath }: PluginNavPanelProps) {
       setReorderError(errorText(e));
     }
   };
+  const transferSection = async (
+    folderId: string,
+    targetProjectId: string,
+  ) => {
+    setReorderError("");
+    try {
+      await rpc.call("section_transfer", { folderId, targetProjectId });
+      refresh();
+    } catch (e) {
+      setReorderError(errorText(e));
+    }
+  };
   const deleteGroup = async (g: Folder) => {
     if (data.folders.some((c) => c.parentId === g.id)) {
       setReorderError(
@@ -739,6 +751,9 @@ export function Panel({ subPath }: PluginNavPanelProps) {
           x.id === (root ? null : f.id) &&
           (root ? f.projectId === dragged.projectId : true),
       );
+    // A real section (not a group or project root) dropped on another project moves there.
+    const canTransfer =
+      !!dragged && !isGroupFolder(dragged) && dragged.projectId !== f.projectId;
     const siblings = siblingKeys(scope);
     const at = siblings.indexOf(key);
     const move = (dir: -1 | 1) => {
@@ -779,6 +794,12 @@ export function Panel({ subPath }: PluginNavPanelProps) {
           }}
           onDragOver={(event) => {
             if (!dragInfo || dragInfo.key === key) return;
+            if (canTransfer) {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+              setDropKey({ key, pos: "into" });
+              return;
+            }
             if (dragInfo.scope !== scope) {
               if (!canNest) return;
               event.preventDefault();
@@ -803,6 +824,10 @@ export function Panel({ subPath }: PluginNavPanelProps) {
             setDropKey(null);
             if (!info || !drop || drop.key !== key) return;
             if (drop.pos === "into") {
+              if (canTransfer && dragged) {
+                void transferSection(dragged.id, f.projectId);
+                return;
+              }
               void reparent(info.key, root ? null : f.id);
               return;
             }
