@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The sidebar toolbar (search, view buttons, and status chips) is now sticky: it stays at the top of the pane while the chat tree scrolls beneath it.
+- New sidebar button next to Collapse all shows the open chat in the tree: it unfolds the folded projects, sections, and branches hiding the chat, scrolls to its row, and flashes the highlight — the «Select Opened File» behaviour from IDEs.
+- Replaced the «recently opened» clock with an attention menu: a bell button with a live badge opens a compact list of the last chats that demanded attention. Unread rows keep their status colour, read ones stay in the list but turn grey, and clicking an item navigates without closing the list.
+
 ## 0.22.0
 
 - Filter the sidebar by pinned chats, alone or combined with **Unread**, **Working**, and search, without duplicating matching branches. Thanks to @VKirill for [#45](https://github.com/VKirill/bb-plugin-project-folders/pull/45) and to @alexstroganovru for the original contribution in [#42](https://github.com/VKirill/bb-plugin-project-folders/pull/42).

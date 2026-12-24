@@ -713,6 +713,7 @@
   "Свернуть всё": "Alle einklappen",
   "Развернуть всё": "Alle ausklappen",
   "Развернуть как было": "Vorherige Ansicht wiederherstellen",
+  "Показать открытый чат в дереве": "Offenen Chat im Baum anzeigen",
   "Поиск разделов и чатов…": "Bereiche und Chats durchsuchen…",
   "Очистить поиск": "Suche löschen",
   "Фильтры чатов": "Chat-Filter",
@@ -723,6 +724,5 @@
   "Флажок: вернуться к этому": "Markiert zum Zurückkehren",
   "Поставить флажок": "Markieren",
   "Снять флажок": "Markierung entfernen",
-  "Работает агент": "Arbeitender Agent",
-  "Недавно открытые": "Kürzlich geöffnet"
+  "Работает агент": "Arbeitender Agent"
 }

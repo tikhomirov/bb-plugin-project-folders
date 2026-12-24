@@ -3461,6 +3461,19 @@ body.pf-place-dragging * {
 }
 
 /* Sidebar live search, bulk collapse/restore toggle, and smart status chips. */
+/* Sticky header: pins above the scrolling tree. Negative inline margins let
+   the background cover .pf-tree's side padding so rows do not peek beside it. */
+.pf-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  /* BFC: keeps the chips' bottom margin inside the wrapper so the painted
+     background covers the whole block while it is stuck. */
+  display: flow-root;
+  margin-inline: -8px;
+  padding-inline: 8px;
+  background: var(--sidebar, var(--background));
+}
 .pf-search-row {
   display: flex;
   align-items: center;
@@ -3534,6 +3547,7 @@ body.pf-place-dragging * {
 }
 .pf-tree .pf-search-clear:focus-visible,
 .pf-tree .pf-bulk-toggle:focus-visible,
+.pf-tree .pf-reveal-thread:focus-visible,
 .pf-tree .pf-empty-search button:focus-visible {
   outline: 2px solid var(--ring, var(--primary));
   outline-offset: 1px;
@@ -3549,7 +3563,8 @@ body.pf-place-dragging * {
   min-width: 0;
   margin-bottom: 0;
 }
-.pf-bulk-toggle {
+.pf-bulk-toggle,
+.pf-reveal-thread {
   flex: none;
   width: 34px;
   height: 34px;
@@ -3557,50 +3572,145 @@ body.pf-place-dragging * {
   border-radius: var(--pk-radius-control, 8px);
   color: var(--muted-foreground);
 }
-.pf-search-row .pf-bulk-toggle {
+.pf-search-row .pf-bulk-toggle,
+.pf-search-row .pf-reveal-thread {
   width: 30px;
   height: 30px;
 }
 .pf-bulk-toggle svg,
-.pf-bulk-toggle [data-icon-root] {
+.pf-bulk-toggle [data-icon-root],
+.pf-reveal-thread svg,
+.pf-reveal-thread [data-icon-root] {
   width: 16px;
   height: 16px;
 }
-.pf-tree .pf-bulk-toggle:hover:not(:disabled) {
+.pf-tree .pf-bulk-toggle:hover:not(:disabled),
+.pf-tree .pf-reveal-thread:hover:not(:disabled) {
   background: var(--accent);
   color: var(--foreground);
 }
-.pf-tree .pf-bulk-toggle:disabled {
+.pf-tree .pf-bulk-toggle:disabled,
+.pf-tree .pf-reveal-thread:disabled {
   opacity: 0.4;
   cursor: default;
 }
-.pf-tree .pf-bulk-toggle:disabled:hover {
+.pf-tree .pf-bulk-toggle:disabled:hover,
+.pf-tree .pf-reveal-thread:disabled:hover {
   background: transparent;
   color: var(--muted-foreground);
 }
-.pf-recent-opened-menu {
+/* Вспышка строки открытого чата после «показать в дереве». */
+.pf-thread.pf-reveal-flash {
+  animation: pf-reveal-flash 1.6s ease-out;
+}
+@keyframes pf-reveal-flash {
+  0% {
+    background: color-mix(
+      in oklab,
+      var(--ring, var(--primary)) 40%,
+      transparent
+    );
+    box-shadow: inset 0 0 0 2px var(--ring, var(--primary));
+  }
+  70% {
+    background: color-mix(
+      in oklab,
+      var(--ring, var(--primary)) 25%,
+      transparent
+    );
+    box-shadow: inset 0 0 0 2px var(--ring, var(--primary));
+  }
+  100% {
+    background: transparent;
+    box-shadow: inset 0 0 0 2px transparent;
+  }
+}
+/* Compact notification menu: bell toggle with a live badge and the sticky
+   list of the last chats that demanded attention. Read rows stay but turn
+   grey so the history survives opening a chat. */
+.pf-attention-toggle {
+  position: relative;
+}
+.pf-attention-badge {
+  position: absolute;
+  top: -5px;
+  inset-inline-end: -6px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--primary, oklch(55% 0.18 260));
+  color: var(--primary-foreground, #fff);
+  box-shadow: 0 0 0 1.5px var(--pk-surface, var(--sidebar, var(--background)));
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.pf-attention-badge[data-tone="warning"] {
+  background: oklch(72% 0.16 68);
+  color: #1f1606;
+}
+.pf-attention-badge[data-tone="critical"] {
+  background: var(--destructive, oklch(58% 0.21 27));
+  color: #fff;
+}
+.pf-attention-menu {
   width: min(320px, calc(100vw - 24px));
   max-height: min(420px, 70vh);
   overflow-y: auto;
 }
-.pf-recent-opened-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  padding: 6px 8px;
+.pf-attention-empty {
+  margin: 0;
+  padding: 6px 8px 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
 }
-.pf-recent-opened-item-title {
-  max-width: 100%;
+.pf-attention-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+}
+.pf-attention-item-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #399e43;
+}
+.pf-attention-item[data-kind="ask"] .pf-attention-item-dot {
+  background: #ea9602;
+  box-shadow: 0 0 0 3px oklch(74% 0.16 70 / 0.24);
+}
+.pf-attention-item[data-kind="error"] .pf-attention-item-dot {
+  background: var(--destructive, oklch(62% 0.2 27));
+}
+.pf-attention-item-read {
+  color: var(--muted-foreground);
+}
+.pf-attention-item-read .pf-attention-item-dot {
+  background: var(--muted-foreground);
+  opacity: 0.55;
+  box-shadow: none;
+}
+.pf-attention-item-read .pf-attention-item-title {
+  font-weight: 400;
+}
+.pf-attention-item-title {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 550;
   line-height: 1.35;
 }
-.pf-recent-opened-item-meta {
-  max-width: 100%;
+.pf-attention-item-meta {
+  flex: none;
+  max-width: 45%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3717,7 +3827,9 @@ body.pf-place-dragging * {
     height: 30px;
   }
   .pf-bulk-toggle,
-  .pf-search-row .pf-bulk-toggle {
+  .pf-search-row .pf-bulk-toggle,
+  .pf-reveal-thread,
+  .pf-search-row .pf-reveal-thread {
     width: 36px;
     height: 36px;
   }

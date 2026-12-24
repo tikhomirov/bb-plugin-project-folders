@@ -79,6 +79,33 @@ export function SidebarBulkCollapseButton({
   );
 }
 
+/**
+ * PhpStorm-style «Select Opened File»: unfolds the branches hiding the open
+ * chat, scrolls its row into view, and flashes it so the chat can be found in
+ * a long tree.
+ */
+export function SidebarRevealThreadButton({
+  disabled,
+  onClick,
+}: {
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const label = t("Показать открытый чат в дереве");
+  return (
+    <button
+      type="button"
+      className="pf-icon pf-reveal-thread"
+      title={label}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon name="Target" />
+    </button>
+  );
+}
+
 export function SidebarStatusChips({
   unreadTotal,
   busyTotal,

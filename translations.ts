@@ -892,6 +892,7 @@ export const english = {
   "Свернуть всё": "Collapse all",
   "Развернуть всё": "Expand all",
   "Развернуть как было": "Restore previous state",
+  "Показать открытый чат в дереве": "Show open chat in tree",
   "Поиск разделов и чатов…": "Search sections and chats…",
   "Очистить поиск": "Clear search",
   "Фильтры чатов": "Chat filters",
@@ -902,6 +903,5 @@ export const english = {
   "Флажок: вернуться к этому": "Flagged to come back to",
   "Поставить флажок": "Flag",
   "Снять флажок": "Unflag",
-  "Работает агент": "Working agent",
-  "Недавно открытые": "Recently opened"
+  "Работает агент": "Working agent"
 } as const;

@@ -713,6 +713,7 @@
   "Свернуть всё": "Tout réduire",
   "Развернуть всё": "Tout développer",
   "Развернуть как было": "Restaurer la vue précédente",
+  "Показать открытый чат в дереве": "Afficher la discussion ouverte dans l’arborescence",
   "Поиск разделов и чатов…": "Rechercher sections et discussions…",
   "Очистить поиск": "Effacer la recherche",
   "Фильтры чатов": "Filtres de discussions",
@@ -723,6 +724,5 @@
   "Флажок: вернуться к этому": "Marqué pour y revenir",
   "Поставить флажок": "Marquer",
   "Снять флажок": "Retirer la marque",
-  "Работает агент": "Agent en cours",
-  "Недавно открытые": "Ouverts récemment"
+  "Работает агент": "Agent en cours"
 }

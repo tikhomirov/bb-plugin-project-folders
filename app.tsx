@@ -167,10 +167,10 @@ import {
   movedFolderKeys,
   partitionVisibleSections,
   RecentChatsView,
-  RecentOpenedMenu,
   resolveSidebarViewMode,
   SidebarBulkCollapseButton,
   SidebarEmptyFilter,
+  SidebarRevealThreadButton,
   SidebarSearchInput,
   SidebarStatusChips,
   SidebarViewSwitcher,
@@ -183,6 +183,7 @@ import {
 import {
   AttentionBellIcon,
   AttentionCounter,
+  AttentionMenu,
 } from "./src/modules/attention";
 import {
   sidebarTreeLayout,
@@ -1895,16 +1896,121 @@ function Tree(props: PluginThreadListProps) {
       onClick={canCollapseAll ? collapseAll : expandAll}
     />
   ) : null;
-  const recentOpenedButton = (
-    <RecentOpenedMenu
+  const attentionMenuButton = (
+    <AttentionMenu
       threads={threads}
-      activeThreadId={props.activeThreadId}
       folders={data.folders}
       bindings={data.bindings}
       places={data.places}
       projects={projects}
       roots={data.roots}
       onOpen={(threadId) => actions.open(threadId)}
+    />
+  );
+  // «Показать открытый чат в дереве» — аналог Select Opened File в IDE:
+  // разворачивает узлы, скрывающие открытый чат, затем прокручивает к его
+  // строке и подсвечивает её.
+  const [revealRequest, setRevealRequest] = useState<{
+    id: string;
+    seq: number;
+  } | null>(null);
+  const revealSeq = useRef(0);
+  const revealActiveThread = () => {
+    const thread = props.activeThreadId
+      ? threadsById.get(props.activeThreadId)
+      : undefined;
+    if (!thread) return;
+    const hostScope = thread.host?.id;
+    // Ключи всех узлов на пути от корня проекта до раздела чата.
+    const keys = new Set<string>();
+    let current = place(thread);
+    const seen = new Set<string>();
+    while (current && !seen.has(current)) {
+      seen.add(current);
+      const folder = folderById.get(current);
+      if (!folder) break;
+      keys.add(folderCollapseKey(folder, false));
+      if (prefs.view.groupByMachine && isGroupFolder(folder) && hostScope)
+        keys.add(folderCollapseKey(folder, false, hostScope));
+      current = folder.parentId ?? null;
+    }
+    const projectId = displayProject(thread) ?? "";
+    const root = projectId ? rootByProject.get(projectId) : undefined;
+    if (root) {
+      keys.add(folderCollapseKey(root, true));
+      if (prefs.view.groupByMachine && root.hostId)
+        keys.add(folderCollapseKey(root, true, root.hostId));
+    } else if (projectId) {
+      // Заголовок проекта в блоке «other projects» keyed by project id.
+      keys.add(projectId);
+    }
+    const groupId = projectId
+      ? Object.entries(data.projectGroupMembers).find(
+          ([, pid]) => pid === projectId,
+        )?.[0]
+      : undefined;
+    if (groupId) keys.add(`pg:${groupId}`);
+    markFoldersOpen([...keys]);
+    expandSections([...keys, ...(projectId ? [projectId] : [])]);
+    // «Показать все» в списке чатов собственного узла чата.
+    const directKey = place(thread) ?? projectId;
+    if (directKey)
+      setExpanded((old) => ({
+        ...old,
+        [directKey]: true,
+        ...(prefs.view.groupByMachine && hostScope
+          ? { [`${directKey}@${hostScope}`]: true }
+          : {}),
+      }));
+    revealChatAncestors(openChain.current ?? []);
+    revealSeq.current += 1;
+    setRevealRequest({ id: thread.id, seq: revealSeq.current });
+  };
+  // Прокрутка к строке чата после разворота: строка появляется не в том же
+  // кадре, поэтому ждём отрисовки и подсвечиваем её на несколько мгновений.
+  useEffect(() => {
+    if (!revealRequest) return;
+    let cancelled = false;
+    let flashTimer = 0;
+    let tries = 0;
+    const escapeId =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(revealRequest.id)
+        : revealRequest.id;
+    const step = () => {
+      if (cancelled) return;
+      const anchor = treeRef.current?.querySelector<HTMLElement>(
+        `[data-sidebar-thread-id="${escapeId}"]`,
+      );
+      if (anchor) {
+        anchor.scrollIntoView({
+          block: "center",
+          inline: "nearest",
+          behavior: "smooth",
+        });
+        const row = anchor.closest<HTMLElement>(".pf-thread") ?? anchor;
+        row.classList.remove("pf-reveal-flash");
+        // Перезапуск анимации при повторных нажатиях.
+        void row.offsetWidth;
+        row.classList.add("pf-reveal-flash");
+        flashTimer = window.setTimeout(
+          () => row.classList.remove("pf-reveal-flash"),
+          1600,
+        );
+        return;
+      }
+      if (++tries < 12) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(flashTimer);
+    };
+  }, [revealRequest]);
+  const revealThreadButton = (
+    <SidebarRevealThreadButton
+      disabled={!props.activeThreadId}
+      onClick={revealActiveThread}
     />
   );
   return (
@@ -1935,37 +2041,43 @@ function Tree(props: PluginThreadListProps) {
         onNewProject={() => setNewProject(true)}
         onNewProjectGroup={openNewProjectGroup}
       />
-      {prefs.view.showViewSwitcher ? (
-        <>
-          {searchBox}
-          <div className="pf-view-row">
-            <SidebarViewSwitcher
-              mode={activeViewMode}
-              compact={compact}
-              onChange={handleViewModeChange}
-            />
-            {recentOpenedButton}
+      {/* Sticky toolbar: search, view buttons, and status chips stay on top of
+          the scrolling tree instead of scrolling away with it. */}
+      <div className="pf-toolbar">
+        {prefs.view.showViewSwitcher ? (
+          <>
+            {searchBox}
+            <div className="pf-view-row">
+              <SidebarViewSwitcher
+                mode={activeViewMode}
+                compact={compact}
+                onChange={handleViewModeChange}
+              />
+              {attentionMenuButton}
+              {bulkToggleButton}
+              {revealThreadButton}
+            </div>
+          </>
+        ) : (
+          <div className="pf-search-row">
+            {searchBox}
+            {attentionMenuButton}
             {bulkToggleButton}
+            {revealThreadButton}
           </div>
-        </>
-      ) : (
-        <div className="pf-search-row">
-          {searchBox}
-          {recentOpenedButton}
-          {bulkToggleButton}
-        </div>
-      )}
-      <SidebarStatusChips
-        unreadTotal={unreadTotal}
-        busyTotal={busyTotal}
-        pinnedTotal={pinnedTotal}
-        unreadSelected={unreadSelected}
-        workingSelected={workingSelected}
-        pinnedSelected={pinnedSelected}
-        onToggleUnread={() => setUnreadFilter((selected) => !selected)}
-        onToggleBusy={() => setBusyFilter((selected) => !selected)}
-        onTogglePinned={togglePinnedFilter}
-      />
+        )}
+        <SidebarStatusChips
+          unreadTotal={unreadTotal}
+          busyTotal={busyTotal}
+          pinnedTotal={pinnedTotal}
+          unreadSelected={unreadSelected}
+          workingSelected={workingSelected}
+          pinnedSelected={pinnedSelected}
+          onToggleUnread={() => setUnreadFilter((selected) => !selected)}
+          onToggleBusy={() => setBusyFilter((selected) => !selected)}
+          onTogglePinned={togglePinnedFilter}
+        />
+      </div>
       <SidebarNotice />
       {error && (
         <p role="alert" className="text-destructive">
