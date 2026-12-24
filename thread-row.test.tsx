@@ -285,8 +285,10 @@ it("icon mode keeps the provider artwork and shows status separately", async () 
   });
   const working = await view.findByRole("img", { name: "Working" });
   expect(working.getAttribute("data-status-icon")).toBe("working");
-  expect(working.querySelector(".pf-working-dots")).toBeTruthy();
-  expect(working.querySelector(".pf-loading-dots")).toBeNull();
+  expect(working.querySelector(".pf-loading-dots")).toBeTruthy();
+  expect(working.querySelectorAll(".pf-loading-dots > span")).toHaveLength(3);
+  expect(working.querySelector(".pf-working-dots")).toBeNull();
+  expect(working.querySelector('[data-icon="MoreHorizontal"]')).toBeNull();
   view.lifecycle.unmount();
   state.display = "classic";
 });
@@ -584,18 +586,23 @@ it("keeps the open chat marked above hover and multi-selection", () => {
   );
 });
 
-it("keeps the working ellipsis the same color and weight as the menu ellipsis", () => {
+it("keeps the three-dot working indicator with lighter dots", () => {
   const css = readFileSync("style.css", "utf8");
-  const block = /\.pf-working-dots\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
-  expect(block).toMatch(/width:\s*18px/);
-  expect(block).toMatch(/height:\s*18px/);
-  expect(block).not.toMatch(/\bcolor:/);
-  expect(block).not.toMatch(/--pk-info|--timeline-accent/);
-  expect(css).toMatch(/\.pf-working-dots \*\s*\{[^}]*stroke-width:\s*1\.5px/);
-  const pulse = /@keyframes pf-working-pulse\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
-  const low = /50%\s*\{[^}]*opacity:\s*([\d.]+)/.exec(pulse)?.[1];
-  expect(low).toBeTruthy();
-  expect(Number(low)).toBeGreaterThanOrEqual(0.65);
+  const dots = /\.pf-loading-dots\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  expect(dots).toMatch(/gap:\s*1\.5px/);
+  expect(dots).toMatch(/width:\s*12px/);
+  expect(dots).toMatch(/height:\s*10px/);
+  const dot = /\.pf-loading-dots > span\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+  expect(dot).toMatch(/width:\s*2px/);
+  expect(dot).toMatch(/height:\s*2px/);
+  expect(dot).toMatch(/border-radius:\s*50%/);
+  expect(dot).toMatch(/background:\s*currentColor/);
+  expect(dot).not.toMatch(/\bcolor:/);
+  expect(dot).toMatch(/animation:\s*pf-dot-hop/);
+  expect(css).not.toMatch(/\.pf-working-dots|pf-working-pulse/);
+  expect(css).toMatch(
+    /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*\.pf-loading-dots > span/,
+  );
 });
 
 it("tints flagged rows with a warning wash, including active and selected rows", () => {

@@ -2578,24 +2578,39 @@ body.pf-place-dragging * {
   border-radius: 2px;
   background: color-mix(in srgb, currentColor 35%, transparent);
 }
-/* The working indicator is the same ellipsis as the row menu, only pulsing
-   in the row's own color: a separate status tint and deep fade made it read
-   as a lighter, disabled icon instead of the menu ellipsis. */
-.pf-working-dots {
-  width: 18px;
-  height: 18px;
-  animation: pf-working-pulse 1.4s ease-in-out infinite;
+/* Three solid dots that hop in turn. The original 2.5px dots read heavier
+   than the row menu ellipsis, so the dots are 2px while the rhythm and
+   inherited row color stay as before. */
+.pf-loading-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5px;
+  width: 12px;
+  height: 10px;
 }
-.pf-working-dots * {
-  stroke-width: 1.5px;
+.pf-loading-dots > span {
+  width: 2px;
+  height: 2px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pf-dot-hop 900ms ease-in-out infinite;
 }
-@keyframes pf-working-pulse {
+.pf-loading-dots > span:nth-child(2) {
+  animation-delay: 150ms;
+}
+.pf-loading-dots > span:nth-child(3) {
+  animation-delay: 300ms;
+}
+@keyframes pf-dot-hop {
   0%,
+  50%,
   100% {
-    opacity: 1;
+    transform: translateY(0);
   }
-  50% {
-    opacity: 0.7;
+  25% {
+    transform: translateY(-2px);
   }
 }
 @keyframes pf-spin {
@@ -2604,7 +2619,7 @@ body.pf-place-dragging * {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pf-working-dots,
+  .pf-loading-dots > span,
   .pf-status .pf-status-spinner,
   .pf-provider-status-ring.pf-state-working {
     animation: none;
