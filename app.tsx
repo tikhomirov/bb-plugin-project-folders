@@ -1966,6 +1966,7 @@ function Tree(props: PluginThreadListProps) {
       places={data.places}
       projects={projects}
       roots={data.roots}
+      recentWindowMs={prefs.chatList.attentionRecentMinutes * 60_000}
       onOpen={(threadId) => actions.open(threadId)}
     />
   );

@@ -23,6 +23,9 @@ const ORDER: Record<AttentionKind, number> = {
   done: 2,
 };
 
+/** How many rows the attention menu keeps on screen in total. */
+export const ATTENTION_MENU_LIMIT = 10;
+
 /**
  * Classifies whether a root thread currently needs the user's attention.
  * Sub-threads report to their parent, so only visible non-archived root chats
@@ -70,6 +73,65 @@ export function attentionThreads<T extends AttentionThreadInput>(
         (b.thread.latestAttentionAt || 0) - (a.thread.latestAttentionAt || 0) ||
         a.thread.id.localeCompare(b.thread.id),
     );
+}
+
+export interface AttentionMenuItem<T> {
+  thread: T;
+  /** null for a recent-only row: read within the window, not demanding attention. */
+  kind: AttentionKind | null;
+  /** latestAttentionAt for live rows, lastReadAt for recent rows. */
+  at: number;
+}
+
+/**
+ * Builds the attention menu list with one exhaustive principle: chats
+ * demanding attention right now lead (ask → error → done, newest first),
+ * then visible root chats opened within `recentWindowMs` (grey rows, newest
+ * first) fill the list up to `limit` rows. `recentWindowMs <= 0` hides the
+ * recent rows. A chat is never listed twice.
+ */
+export function attentionMenuItems<T extends AttentionThreadInput>(
+  threads: readonly T[],
+  params: {
+    recentWindowMs: number;
+    limit?: number;
+    now?: number;
+  },
+): AttentionMenuItem<T>[] {
+  const {
+    recentWindowMs,
+    limit = ATTENTION_MENU_LIMIT,
+    now = Date.now(),
+  } = params;
+  const live = attentionThreads(threads);
+  const items: AttentionMenuItem<T>[] = live.map(({ thread, kind }) => ({
+    thread,
+    kind,
+    at: thread.latestAttentionAt || thread.updatedAt || 0,
+  }));
+  if (recentWindowMs <= 0) return items;
+  const liveIds = new Set(live.map(({ thread }) => thread.id));
+  const recent = threads
+    .filter((thread) => {
+      if (liveIds.has(thread.id)) return false;
+      if (
+        thread.parentThreadId !== null ||
+        thread.isHidden ||
+        thread.isArchived
+      ) {
+        return false;
+      }
+      const opened = thread.lastReadAt ?? 0;
+      return opened > 0 && now - opened <= recentWindowMs;
+    })
+    .sort(
+      (a, b) =>
+        (b.lastReadAt ?? 0) - (a.lastReadAt ?? 0) ||
+        a.id.localeCompare(b.id),
+    )
+    .slice(0, Math.max(0, limit - items.length))
+    .map((thread) => ({ thread, kind: null, at: thread.lastReadAt ?? 0 }));
+  return [...items, ...recent];
 }
 
 /**

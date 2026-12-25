@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   attentionBadge,
   attentionKind,
+  attentionMenuItems,
   attentionThreads,
+  ATTENTION_MENU_LIMIT,
   formatRelativeTime,
   threadLocationLabel,
   unreadThreadsToClear,
@@ -72,6 +74,78 @@ describe("attentionKind & attentionThreads", () => {
       "done:done-new",
       "done:done-old",
     ]);
+  });
+});
+
+describe("attentionMenuItems", () => {
+  const WINDOW = 60 * 60 * 1000;
+
+  it("leads with live chats, then recent opened chats newest first", () => {
+    const items = attentionMenuItems(
+      [
+        thread("quiet-recent-old", { lastReadAt: NOW - 2 * WINDOW }),
+        thread("quiet-recent-new", { lastReadAt: NOW - 60_000 }),
+        thread("quiet-recent-mid", { lastReadAt: NOW - 30 * 60 * 1000 }),
+        thread("never-opened", { lastReadAt: null }),
+        thread("live", { isUnread: true, latestAttentionAt: NOW - 1000 }),
+      ],
+      { recentWindowMs: WINDOW, now: NOW },
+    );
+    expect(items.map((item) => item.thread.id)).toEqual([
+      "live",
+      "quiet-recent-new",
+      "quiet-recent-mid",
+    ]);
+    expect(items[0]!.kind).toBe("done");
+    expect(items[1]!.kind).toBeNull();
+    expect(items[1]!.at).toBe(NOW - 60_000);
+  });
+
+  it("never lists the same chat twice and hides sub-threads", () => {
+    const items = attentionMenuItems(
+      [
+        thread("live-recent", {
+          isUnread: true,
+          latestAttentionAt: NOW - 1000,
+          lastReadAt: NOW - 500,
+        }),
+        thread(
+          "sub-recent",
+          { parentThreadId: "live-recent", lastReadAt: NOW - 100 },
+        ),
+      ],
+      { recentWindowMs: WINDOW, now: NOW },
+    );
+    expect(items.map((item) => item.thread.id)).toEqual(["live-recent"]);
+    expect(items[0]!.kind).toBe("done");
+  });
+
+  it("caps the total at the menu limit", () => {
+    const threads = Array.from({ length: ATTENTION_MENU_LIMIT + 5 }, (_, i) =>
+      thread(`r${i}`, { lastReadAt: NOW - i * 1000 }),
+    );
+    threads.push(
+      thread("ask", { hasPendingInteraction: true, latestAttentionAt: NOW }),
+    );
+    const items = attentionMenuItems(threads, {
+      recentWindowMs: WINDOW,
+      now: NOW,
+    });
+    expect(items).toHaveLength(ATTENTION_MENU_LIMIT);
+    expect(items[0]!.thread.id).toBe("ask");
+  });
+
+  it("drops expired recent rows and hides them entirely when the window is off", () => {
+    const threads = [thread("stale", { lastReadAt: NOW - WINDOW - 1000 })];
+    expect(
+      attentionMenuItems(threads, { recentWindowMs: WINDOW, now: NOW }),
+    ).toEqual([]);
+    expect(
+      attentionMenuItems([thread("fresh", { lastReadAt: NOW - 1000 })], {
+        recentWindowMs: 0,
+        now: NOW,
+      }),
+    ).toEqual([]);
   });
 });
 

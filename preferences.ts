@@ -131,6 +131,11 @@ export const prefsSchema = z.object({
     boldUnread: z.boolean(),
     threadDisplay: z.enum(["classic", "provider-status", "provider-status-icon"]),
     showRowMetadata: z.boolean().default(true),
+    /**
+     * Chats opened within this many minutes also appear in the attention menu
+     * (grey, newest first) until the window passes. 0 hides them.
+     */
+    attentionRecentMinutes: z.number().int().min(0).max(1440).default(60),
   }),
   view: z.object({
     density: z.enum(["comfortable", "compact"]),
@@ -185,6 +190,7 @@ export const defaultPrefs: Prefs = {
     boldUnread: true,
     threadDisplay: "classic",
     showRowMetadata: true,
+    attentionRecentMinutes: 60,
   },
   view: {
     density: "comfortable",

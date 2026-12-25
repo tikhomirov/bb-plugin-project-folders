@@ -1,7 +1,9 @@
 export {
   attentionBadge,
   attentionKind,
+  attentionMenuItems,
   attentionThreads,
+  ATTENTION_MENU_LIMIT,
   formatRelativeTime,
   getAttentionSummary,
   setAttentionSummary,
@@ -10,6 +12,7 @@ export {
   threadLocationLabel,
   unreadThreadsToClear,
   type AttentionKind,
+  type AttentionMenuItem,
   type AttentionSummary,
   type AttentionThreadInput,
   type AttentionTone,
@@ -21,10 +24,3 @@ export {
   type AttentionMenuFolder,
   type AttentionMenuProject,
 } from "./ui/attention-menu";
-export {
-  ATTENTION_MENU_LIMIT,
-  loadStickyAttention,
-  mergeStickyAttention,
-  saveStickyAttention,
-  type StickyAttentionEntry,
-} from "./models/sticky-attention";

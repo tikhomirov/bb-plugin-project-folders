@@ -184,6 +184,26 @@ export function ChatSettings() {
             onCommit={(hideIdleHours) => update({ hideIdleHours })}
           />
         </SettingRow>
+        <SettingRow
+          label={t("Окно недавних чатов в меню внимания")}
+          hint={t(
+            "Чаты, открытые за это время, показываются в меню внимания серыми строками, сначала свежие. Выключено — только чаты, требующие внимания.",
+          )}
+          htmlFor="pf-set-attention-window"
+        >
+          <select
+            id="pf-set-attention-window"
+            className="pf-sinput"
+            value={settings.attentionRecentMinutes}
+            onChange={(e) =>
+              update({ attentionRecentMinutes: Number(e.target.value) })
+            }
+          >
+            <option value={30}>{t("30 минут")}</option>
+            <option value={60}>{t("1 час")}</option>
+            <option value={0}>{t("Выключено")}</option>
+          </select>
+        </SettingRow>
       </SettingsGroup>
       <SettingsGroup title={t("Сворачивание разделов")}>
         <SettingRow

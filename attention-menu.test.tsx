@@ -93,7 +93,10 @@ const chat = (
     ...overrides,
   }) as unknown as PluginSidebarThread;
 
-function mount(threads: PluginSidebarThread[]) {
+function mount(
+  threads: PluginSidebarThread[],
+  chatList: Partial<typeof defaultPrefs.chatList> = {},
+) {
   return renderSlot(
     app.threadLists[0]!,
     { activeThreadId: null, onNavigate() {} },
@@ -117,6 +120,7 @@ function mount(threads: PluginSidebarThread[]) {
               ...defaultPrefs.chatList,
               autoCollapseInactive: false,
               sectionLimit: 0,
+              ...chatList,
             },
           },
           items: {},
@@ -196,7 +200,7 @@ describe("sidebar attention menu", () => {
     view.lifecycle.unmount();
   });
 
-  it("keeps the last chats after they are read, greyed out", async () => {
+  it("keeps a just-read chat as a grey recent row", async () => {
     localStorage.setItem("project-folders:language", "en");
     const first = mount([
       chat("read-later", {
@@ -210,13 +214,14 @@ describe("sidebar attention menu", () => {
     expect(within(menu).getAllByRole("menuitem")).toHaveLength(1);
     first.lifecycle.unmount();
 
-    // Same chat, but now read: the entry must stay in the sticky list, grey.
+    // Same chat, but now read: BB bumps lastReadAt, so it stays listed grey.
     const second = mount([
       chat("read-later", {
         title: "Read later",
         displayTitle: "Read later",
         isUnread: false,
         latestAttentionAt: 500,
+        lastReadAt: Date.now(),
       }),
     ]);
     const menu2 = await openMenu(second);
@@ -224,7 +229,42 @@ describe("sidebar attention menu", () => {
     expect(grey!.textContent).toContain("Read later");
     expect(grey!.classList.contains("pf-attention-item-read")).toBe(true);
     expect(grey!.hasAttribute("data-unread")).toBe(false);
+    expect(menu2.textContent).toContain("Recent");
     second.lifecycle.unmount();
+  });
+
+  it("drops chats opened outside the recent window", async () => {
+    localStorage.setItem("project-folders:language", "en");
+    const view = mount([
+      chat("stale", {
+        title: "Stale",
+        displayTitle: "Stale",
+        lastReadAt: Date.now() - 2 * 60 * 60 * 1000,
+      }),
+    ]);
+    const menu = await openMenu(view);
+    expect(within(menu).queryAllByRole("menuitem")).toHaveLength(0);
+    expect(menu.textContent).toContain(
+      "Nothing needs your attention right now.",
+    );
+    view.lifecycle.unmount();
+  });
+
+  it("hides recent rows when the window is off", async () => {
+    localStorage.setItem("project-folders:language", "en");
+    const view = mount(
+      [
+        chat("fresh", {
+          title: "Fresh",
+          displayTitle: "Fresh",
+          lastReadAt: Date.now(),
+        }),
+      ],
+      { attentionRecentMinutes: 0 },
+    );
+    const menu = await openMenu(view);
+    expect(within(menu).queryAllByRole("menuitem")).toHaveLength(0);
+    view.lifecycle.unmount();
   });
 
   it("explains an empty list and shows no badge", async () => {

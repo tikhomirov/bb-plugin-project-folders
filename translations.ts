@@ -813,6 +813,13 @@ export const english = {
   "Ждёт ответа": "Needs input",
   "Ошибка": "Error",
   "Без названия": "Untitled",
+  "Недавние": "Recent",
+  "30 минут": "30 minutes",
+  "1 час": "1 hour",
+  "Выключено": "Off",
+  "Окно недавних чатов в меню внимания": "Recent-chats window in the attention menu",
+  "Чаты, открытые за это время, показываются в меню внимания серыми строками, сначала свежие. Выключено — только чаты, требующие внимания.":
+    "Chats opened within this window appear in the attention menu as grey rows, newest first. Off — only chats that demand attention.",
   "Сейчас ничего не требует внимания.": "Nothing needs your attention right now.",
   "Здесь появятся чаты с вопросом агента, ошибкой или новым ответом.":
     "Chats waiting for your reply, failed runs, or new unread answers will appear here.",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import {
   DropdownMenu,
@@ -9,22 +9,14 @@ import {
 } from "../../../../components/ui/dropdown-menu";
 import { Icon } from "../../../../components/ui/icon";
 import { t, useLanguage } from "../../../../i18n";
-import { getPluginStoragePrefix } from "../../../shared/ui/i18n-transport";
 import {
-  attentionThreads,
+  attentionMenuItems,
   formatRelativeTime,
   summarizeAttention,
   threadLocationLabel,
   type AttentionKind,
+  type AttentionMenuItem,
 } from "../models/attention";
-import {
-  ATTENTION_MENU_LIMIT,
-  attentionStorageKey,
-  loadStickyAttention,
-  mergeStickyAttention,
-  saveStickyAttention,
-  type StickyAttentionEntry,
-} from "../models/sticky-attention";
 
 const STATUS_LABEL_KEY: Record<
   AttentionKind,
@@ -55,10 +47,12 @@ export interface AttentionMenuProject {
 }
 
 /**
- * Toolbar replacement for the old «recently opened» clock: a compact list of
- * the last chats that demanded attention. Live notifications keep their
- * coloured kind dot; chats already opened stay in the list but turn grey, and
- * clicking an item navigates without closing the menu.
+ * Toolbar replacement for the old «recently opened» clock. One exhaustive
+ * principle: chats demanding attention right now lead with their status
+ * colour, then chats opened within the recent window (BB bumps lastReadAt on
+ * open) follow as grey rows, newest first, up to the menu limit. Both groups
+ * expire on their own — nothing is remembered between sessions — and clicking
+ * an item navigates without closing the menu.
  */
 export function AttentionMenu({
   threads,
@@ -67,6 +61,7 @@ export function AttentionMenu({
   places,
   projects,
   roots,
+  recentWindowMs,
   onOpen,
 }: {
   threads: readonly PluginSidebarThread[];
@@ -75,11 +70,18 @@ export function AttentionMenu({
   places?: Record<string, string>;
   projects: readonly AttentionMenuProject[];
   roots: readonly { projectId: string; name: string }[];
+  /** Chats opened within this window join the list as grey rows (0 = off). */
+  recentWindowMs: number;
   onOpen: (threadId: string) => void;
 }) {
   const lang = useLanguage();
-  const storageKey = attentionStorageKey(getPluginStoragePrefix());
   const { tone } = useMemo(() => summarizeAttention(threads), [threads]);
+  // Expired recent rows must drop out even while no thread data changes.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const projectNames = useMemo(() => {
     const map = new Map<string, string>();
@@ -95,43 +97,59 @@ export function AttentionMenu({
     return map;
   }, [projects, roots, lang]);
 
-  // Load the saved history once per mount, then merge the live attention list
-  // into it on every threads update; the merged result is what we persist.
-  const loadedRef = useRef<StickyAttentionEntry[] | null>(null);
-  if (loadedRef.current === null) {
-    loadedRef.current = loadStickyAttention(storageKey);
-  }
-  const entries = useMemo(
-    () => mergeStickyAttention(loadedRef.current ?? [], threads, ATTENTION_MENU_LIMIT),
-    [threads],
-  );
-  useEffect(() => {
-    saveStickyAttention(storageKey, entries);
-  }, [entries, storageKey]);
-
-  const liveIds = useMemo(
-    () => new Set(attentionThreads(threads).map(({ thread }) => thread.id)),
-    [threads],
-  );
-  const threadById = useMemo(
-    () => new Map(threads.map((thread) => [thread.id, thread])),
-    [threads],
-  );
-  const items = useMemo(
-    () =>
-      entries.flatMap((entry) => {
-        const thread = threadById.get(entry.id);
-        return thread
-          ? [{ entry, thread, unread: liveIds.has(entry.id) }]
-          : [];
-      }),
-    [entries, threadById, liveIds],
-  );
+  const { liveItems, recentItems } = useMemo(() => {
+    const all = attentionMenuItems(threads, { recentWindowMs, now });
+    return {
+      liveItems: all.filter((item) => item.kind !== null),
+      recentItems: all.filter((item) => item.kind === null),
+    };
+  }, [threads, recentWindowMs, now]);
+  const liveCount = liveItems.length;
 
   const label =
-    items.length > 0
-      ? `${t("Требуют внимания")} (${items.length})`
+    liveCount > 0
+      ? `${t("Требуют внимания")} (${liveCount})`
       : t("Требуют внимания");
+
+  function renderRow({
+    thread,
+    kind,
+    at,
+  }: AttentionMenuItem<PluginSidebarThread>) {
+    const location = threadLocationLabel(thread, {
+      projects: projectNames,
+      folders,
+      bindings,
+      places,
+    });
+    const when = formatRelativeTime(at || thread.updatedAt, lang);
+    const recent = kind === null;
+    const meta = recent
+      ? [location, when].filter(Boolean).join(" · ")
+      : [t(STATUS_LABEL_KEY[kind]), location, when]
+          .filter(Boolean)
+          .join(" · ");
+    return (
+      <DropdownMenuItem
+        key={thread.id}
+        className={`pf-attention-item${recent ? " pf-attention-item-read" : ""}`}
+        data-thread-id={thread.id}
+        data-kind={kind ?? undefined}
+        data-unread={kind !== null ? "" : undefined}
+        onSelect={(event) => {
+          // Keep the menu open: navigating to the chat must not lose the list.
+          event.preventDefault();
+          onOpen(thread.id);
+        }}
+      >
+        <span className="pf-attention-item-dot" aria-hidden="true" />
+        <span className="pf-attention-item-title">
+          {threadAccessibleTitle(thread)}
+        </span>
+        {meta ? <span className="pf-attention-item-meta">{meta}</span> : null}
+      </DropdownMenuItem>
+    );
+  }
 
   return (
     <DropdownMenu>
@@ -143,9 +161,9 @@ export function AttentionMenu({
           aria-label={label}
         >
           <Icon name="BellDot" />
-          {items.length > 0 ? (
+          {liveCount > 0 ? (
             <span className="pf-attention-badge" data-tone={tone}>
-              {items.length > 9 ? "9+" : items.length}
+              {liveCount > 9 ? "9+" : liveCount}
             </span>
           ) : null}
         </button>
@@ -156,49 +174,16 @@ export function AttentionMenu({
         mobileTitle={t("Требуют внимания")}
       >
         <DropdownMenuLabel>{t("Требуют внимания")}</DropdownMenuLabel>
-        {items.length === 0 ? (
+        {liveItems.length === 0 && recentItems.length === 0 ? (
           <p className="pf-attention-empty">
             {t("Сейчас ничего не требует внимания.")}
           </p>
         ) : null}
-        {items.map(({ entry, thread, unread }) => {
-          const location = threadLocationLabel(thread, {
-            projects: projectNames,
-            folders,
-            bindings,
-            places,
-          });
-          const when = formatRelativeTime(
-            entry.at || thread.latestAttentionAt || thread.updatedAt,
-            lang,
-          );
-          const meta = [t(STATUS_LABEL_KEY[entry.kind]), location, when]
-            .filter(Boolean)
-            .join(" · ");
-          return (
-            <DropdownMenuItem
-              key={entry.id}
-              className={`pf-attention-item${unread ? "" : " pf-attention-item-read"}`}
-              data-thread-id={entry.id}
-              data-kind={entry.kind}
-              data-unread={unread ? "" : undefined}
-              onSelect={(event) => {
-                // Keep the menu open: the point of the fix is that the list
-                // survives navigating to the chat.
-                event.preventDefault();
-                onOpen(entry.id);
-              }}
-            >
-              <span className="pf-attention-item-dot" aria-hidden="true" />
-              <span className="pf-attention-item-title">
-                {threadAccessibleTitle(thread)}
-              </span>
-              {meta ? (
-                <span className="pf-attention-item-meta">{meta}</span>
-              ) : null}
-            </DropdownMenuItem>
-          );
-        })}
+        {liveItems.map((item) => renderRow(item))}
+        {recentItems.length > 0 ? (
+          <DropdownMenuLabel>{t("Недавние")}</DropdownMenuLabel>
+        ) : null}
+        {recentItems.map((item) => renderRow(item))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
